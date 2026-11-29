@@ -10,7 +10,7 @@ pinned: false
 
 # ITMC Auto Watermark
 
-Streamlit web tool that stamps a PNG logo onto batches of images and videos using FFmpeg,
+Streamlit web tool that stamps one or more PNG logos (the default logo, your own, or both) onto batches of images and videos using FFmpeg,
 then returns everything as one ZIP file. Uploads up to 1.5 GB per file.
 
 ## Run locally
