@@ -18,8 +18,11 @@
 - **Timeouts**: every FFmpeg call has a time limit (images 120 s, previews 60 s, videos 2 h) so one bad file cannot hang the session.
 
 ## Deployment
-- **Docker**: `python:3.11-slim` with Debian FFmpeg; the image includes `.streamlit/config.toml`.
-- **Streamlit Cloud / Hugging Face Spaces**: `requirements.txt` (pinned Streamlit), `packages.txt` (FFmpeg), `.python-version`.
+- **Primary: Hugging Face Docker Space.** Chosen over Streamlit Community Cloud because the app holds uploads of up to 1.5 GB in memory and encodes video on the CPU; the free Space tier offers far more RAM and CPU. The Space builds the repo's `Dockerfile`.
+- **Docker image**: `python:3.11-slim` with Debian FFmpeg, runs as uid 1000 (required by Spaces), includes `.streamlit/config.toml`.
+- **Pipeline**: CI (`.github/workflows/ci.yml`) runs the tests; on success on `main`, `.github/workflows/deploy-hf-space.yml` runs `scripts/deploy_hf_space.py`, which uploads only the files the image needs.
+- **XSRF protection stays off** in `config.toml`: the Space shows the app in an iframe on huggingface.co, where Streamlit's XSRF cookie is blocked and uploads would fail.
+- **Streamlit Community Cloud** still works from the same repo (`requirements.txt`, `packages.txt`, `.python-version`) as a fallback.
 
 ## Fast Seeking
 - Video previews put `-ss` before `-i` to jump directly to the nearest keyframe. The timestamp slider is limited to the video duration read with ffprobe.
