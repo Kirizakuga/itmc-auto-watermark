@@ -16,3 +16,12 @@
 - Added `.streamlit/config.toml` (maxUploadSize=200MB, CORS/XSRF disabled) aligned with Cloudflare Community Cloud proxy limits.
 - Hardened `test.py` logo path resolution, safe video MIME detection, even-dimension logo scaling, and decode error handling.
 
+[2026-11-29] - test.py - Accessibility (WCAG 2.2 AA) fixes:
+- Page language set to Vietnamese (lang="vi"); English subtitle marked lang="en".
+- Preview images now have alt text.
+- Visible keyboard focus ring on the custom-styled buttons (Streamlit's default ring was being overridden).
+- Contrast fixes: subtitle (#666 failed in dark theme), image caption (opacity 0.6 -> 0.85), slider values in dark theme.
+- Removed decorative emoji from labels and headings; clearer slider labels (0 = left/top, 1 = right/bottom).
+- Position preset switches to "Tùy chỉnh" when sliders are moved by hand.
+- Progress text now lives inside the progress bar; clearer completion message.
+- Video preview: timestamp slider limited to the real video length (ffprobe); empty-frame/FFmpeg errors shown as text instead of crashing.
