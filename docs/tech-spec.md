@@ -6,7 +6,7 @@
 - **System Binary**: `ffmpeg` (installed via apt-get)
 
 ## Dependencies
-- `streamlit`: Web framework.
+- `streamlit==1.67.0`: Web framework (pinned; the app uses `st.html(unsafe_allow_javascript=...)` and `st.image(alt=...)`).
 - `concurrent.futures`: Standard library for parallel processing.
 - `tempfile`: Standard library for media artifact management.
 
