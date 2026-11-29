@@ -48,3 +48,6 @@
 - README header switched to `sdk: docker` / `app_port: 8501`.
 - Dockerfile runs as uid 1000 with a writable HOME, as Spaces require.
 - Added `scripts/deploy_hf_space.py` and the `Deploy to Hugging Face Space` workflow (runs after CI passes on main; needs `HF_TOKEN` secret and `HF_SPACE` variable).
+[2026-11-29] - Deployment: stay on Streamlit Community Cloud.
+- Removed the Hugging Face deploy workflow and script: Docker Spaces on the free CPU tier now require a paid PRO subscription (first deploy failed with 402).
+- Removed the Hugging Face header from README. The Dockerfile keeps the non-root user.
