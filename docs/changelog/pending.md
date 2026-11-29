@@ -44,3 +44,7 @@
 - Each logo has its own card with a thumbnail, position preset (Vietnamese names), size and fine-tune sliders.
 - New logos start in different corners so they don't overlap; later logos are drawn on top.
 - All logos are applied in a single FFmpeg pass (chained overlay filter).
+[2026-11-29] - Deployment: Hugging Face Docker Space.
+- README header switched to `sdk: docker` / `app_port: 8501`.
+- Dockerfile runs as uid 1000 with a writable HOME, as Spaces require.
+- Added `scripts/deploy_hf_space.py` and the `Deploy to Hugging Face Space` workflow (runs after CI passes on main; needs `HF_TOKEN` secret and `HF_SPACE` variable).
