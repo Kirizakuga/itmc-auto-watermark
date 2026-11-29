@@ -1,0 +1,25 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    # Cùng image với Dockerfile để test với đúng phiên bản FFmpeg của Debian khi deploy
+    container: python:3.11-slim
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install FFmpeg
+        run: apt-get update && apt-get install -y --no-install-recommends ffmpeg
+      - name: Install Python dependencies
+        run: pip install --no-cache-dir -r requirements-dev.txt
+      - name: Run tests
+        run: python -m pytest -q tests
+      - name: Check the app script compiles
+        run: python -m py_compile test.py watermark.py

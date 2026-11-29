@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+.git/
+.idea/
+.vscode/
+venv/
+.venv/
+.pytest_cache/
+tests/
+docs/
+*.zip
+input_images/
+output_images/
