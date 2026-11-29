@@ -39,3 +39,8 @@
 - Added pytest suite (`tests/`), `requirements-dev.txt` and GitHub Actions CI running in `python:3.11-slim`.
 - Untracked `.idea/` and added it to `.gitignore`.
 - Docs rewritten to match the code (CRF, preset, upload limit, processing model, supported formats; HEIC was never supported).
+[2026-11-29] - test.py, watermark.py - Feature: multiple logos.
+- Users can keep the default logo and add one or more of their own (or turn the default off).
+- Each logo has its own card with a thumbnail, position preset (Vietnamese names), size and fine-tune sliders.
+- New logos start in different corners so they don't overlap; later logos are drawn on top.
+- All logos are applied in a single FFmpeg pass (chained overlay filter).

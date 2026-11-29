@@ -10,7 +10,9 @@
 - Development only (`requirements-dev.txt`): `pytest`, `pillow` (used to build an EXIF test image).
 
 ## Processing Logic
-- **Filter Graph**: `[1:v]scale=trunc(iw*{scale}/2)*2:-2[logo];[0:v][logo]overlay=(W-w)*{x_ratio}{+x_offset}:(H-h)*{y_ratio}{+y_offset}[out]`
+- **Filter Graph** (one scale + overlay pair per logo, chained; input `0` is the media, inputs `1..N` are the logos):
+  `[1:v]scale=trunc(iw*{scale}/2)*2:-2[logo0];[0:v][logo0]overlay=(W-w)*{x}{+x_off}:(H-h)*{y}{+y_off}[v0];[2:v]scale=...[logo1];[v0][logo1]overlay=...[out]`
+- **Logo list**: processing functions take `logos`, a list of dicts with `path`, `logo_scale_ratio`, `x_ratio`, `x_offset_px`, `y_ratio`, `y_offset_px`.
 - **Images**: output keeps the input format. JPEG `-q:v 2`, WebP `libwebp -quality 95`, PNG lossless. EXIF orientation is applied by FFmpeg.
 - **Videos**: MP4, `libx264`, `crf=20`, `preset=fast`, `yuv420p`, `+faststart`. Audio is copied; if the codec cannot be stored in MP4 (e.g. WMA, MS ADPCM), it is re-encoded to AAC 192 kb/s.
 - **Previews**: single PNG frame via `image2pipe`; empty output is reported as an error.

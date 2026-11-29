@@ -38,21 +38,38 @@ def is_video_name(name, mime_type=""):
     return Path(name).suffix.lower() in VIDEO_EXTS
 
 
-def get_ffmpeg_filter(config):
+def get_ffmpeg_filter(logos):
     """
-    Tạo chuỗi filter_complex. [0:v] là ảnh nền/video, [1:v] là logo, đầu ra là [out].
-    (FFmpeg >= 5.1 tự xoay ảnh JPEG theo EXIF trước khi vào filter.)
+    Tạo chuỗi filter_complex cho một hoặc nhiều logo.
+    [0:v] là ảnh nền/video, [1:v], [2:v], ... là các logo theo thứ tự trong `logos`.
+    Mỗi logo có thông số riêng (kích thước, vị trí); logo sau được đặt đè lên logo trước.
+    Đầu ra là [out]. (FFmpeg >= 5.1 tự xoay ảnh JPEG theo EXIF trước khi vào filter.)
     """
-    scale_ratio = config.get("logo_scale_ratio", 0.3)
-    x_ratio = config.get("x_ratio", 0.5)
-    x_offset = int(config.get("x_offset_px", 0))
-    y_ratio = config.get("y_ratio", 0.05)
-    y_offset = int(config.get("y_offset_px", 0))
+    if not logos:
+        raise ValueError("Cần ít nhất một logo.")
 
-    return (
-        f"[1:v]scale=trunc(iw*{scale_ratio}/2)*2:-2[logo];"
-        f"[0:v][logo]overlay=(W-w)*{x_ratio}{x_offset:+d}:(H-h)*{y_ratio}{y_offset:+d}[out]"
-    )
+    parts = []
+    current = "[0:v]"
+    for i, logo in enumerate(logos):
+        scale_ratio = logo.get("logo_scale_ratio", 0.3)
+        x_ratio = logo.get("x_ratio", 0.5)
+        x_offset = int(logo.get("x_offset_px", 0))
+        y_ratio = logo.get("y_ratio", 0.05)
+        y_offset = int(logo.get("y_offset_px", 0))
+        out = "[out]" if i == len(logos) - 1 else f"[v{i}]"
+        parts.append(f"[{i + 1}:v]scale=trunc(iw*{scale_ratio}/2)*2:-2[logo{i}]")
+        parts.append(
+            f"{current}[logo{i}]overlay=(W-w)*{x_ratio}{x_offset:+d}:(H-h)*{y_ratio}{y_offset:+d}{out}"
+        )
+        current = out
+    return ";".join(parts)
+
+
+def _logo_inputs(logos):
+    args = []
+    for logo in logos:
+        args += ["-i", logo["path"]]
+    return args
 
 
 def image_encoder_args(output_path):
@@ -65,13 +82,16 @@ def image_encoder_args(output_path):
     return []  # PNG: không mất dữ liệu
 
 
-def process_image_to_file(image_path, output_path, logo_path, config):
-    """Đóng logo lên ảnh: đọc từ file đĩa, ghi ra file đĩa."""
+def process_image_to_file(image_path, output_path, logos):
+    """Đóng các logo lên ảnh: đọc từ file đĩa, ghi ra file đĩa.
+
+    logos: list dict gồm "path" và thông số vị trí/kích thước của từng logo.
+    """
     cmd = [
         "ffmpeg", "-y", "-nostdin", "-loglevel", "error",
         "-i", image_path,
-        "-i", logo_path,
-        "-filter_complex", get_ffmpeg_filter(config),
+        *_logo_inputs(logos),
+        "-filter_complex", get_ffmpeg_filter(logos),
         "-map", "[out]",
         "-frames:v", "1", "-update", "1",
         *image_encoder_args(output_path),
@@ -81,13 +101,13 @@ def process_image_to_file(image_path, output_path, logo_path, config):
     return output_path
 
 
-def preview_image_pipe(image_path, logo_path, config):
+def preview_image_pipe(image_path, logos):
     """Preview nhanh 1 ảnh, trả về PNG bytes."""
     cmd = [
         "ffmpeg", "-y", "-nostdin", "-loglevel", "error",
         "-i", image_path,
-        "-i", logo_path,
-        "-filter_complex", get_ffmpeg_filter(config),
+        *_logo_inputs(logos),
+        "-filter_complex", get_ffmpeg_filter(logos),
         "-map", "[out]",
         "-frames:v", "1",
         "-f", "image2pipe", "-vcodec", "png",
@@ -99,7 +119,7 @@ def preview_image_pipe(image_path, logo_path, config):
     return data
 
 
-def process_video_to_file(input_path, output_path, logo_path, config):
+def process_video_to_file(input_path, output_path, logos):
     """
     Đóng logo lên video, xuất MP4 (H.264 CRF 20, yuv420p, faststart).
     Âm thanh được copy nguyên bản; nếu codec âm thanh không chứa được trong MP4 thì chuyển sang AAC.
@@ -108,8 +128,8 @@ def process_video_to_file(input_path, output_path, logo_path, config):
         return [
             "ffmpeg", "-y", "-nostdin", "-loglevel", "error",
             "-i", input_path,
-            "-i", logo_path,
-            "-filter_complex", get_ffmpeg_filter(config),
+            *_logo_inputs(logos),
+            "-filter_complex", get_ffmpeg_filter(logos),
             "-map", "[out]", "-map", "0:a?",
             "-c:v", "libx264", "-preset", "fast", "-crf", "20",
             "-pix_fmt", "yuv420p",
@@ -141,14 +161,14 @@ def get_video_duration(video_path):
         return None
 
 
-def extract_frame_fast_seek(video_path, timestamp, logo_path, config):
+def extract_frame_fast_seek(video_path, timestamp, logos):
     """Trích 1 frame tại timestamp (seek nhanh trước -i), đã đóng logo, trả về PNG bytes."""
     cmd = [
         "ffmpeg", "-y", "-nostdin", "-loglevel", "error",
         "-ss", str(timestamp),
         "-i", video_path,
-        "-i", logo_path,
-        "-filter_complex", get_ffmpeg_filter(config),
+        *_logo_inputs(logos),
+        "-filter_complex", get_ffmpeg_filter(logos),
         "-map", "[out]",
         "-frames:v", "1",
         "-f", "image2pipe", "-vcodec", "png",

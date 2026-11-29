@@ -7,6 +7,7 @@
 ## Application Structure
 - `watermark.py` holds all FFmpeg logic (filter graph, image/video processing, previews, ZIP naming). It has no Streamlit import, so it is unit-tested directly.
 - `test.py` is only the interface: widgets, session state, progress and download.
+- **Multiple logos**: the interface builds an ordered logo list (default logo if ticked, then uploaded logos). Each logo's settings live in `st.session_state` under keys prefixed with a stable id (`logo_default`, or `logo_<file_id>` for uploads), so settings survive reruns and adding or removing other logos. FFmpeg applies them in one pass with a chained overlay graph.
 
 ## Processing Model
 - **Disk-based processing**: each uploaded file is written to a temporary file, processed by FFmpeg into another temporary file, added to the ZIP, and both temporary files are deleted immediately. Only one input/output pair is on disk at a time besides the ZIP.

@@ -19,17 +19,21 @@ from watermark import (
 # --- ĐƯỜNG DẪN LOGO MẶC ĐỊNH ---
 DEFAULT_LOGO_PATH = str(Path(__file__).resolve().parent / "logo-01.png")
 
-# ponytail: presets hardcoded in dict, upgrade to enum/config if preset count > 10.
+# Vị trí định sẵn (tên tiếng Việt cho người dùng không chuyên)
 POSITION_PRESETS = {
-    "Top-Center (Mặc định)": {"x": 0.5, "y": 0.05, "x_off": 0, "y_off": 0},
-    "Top-Left":              {"x": 0.05, "y": 0.05, "x_off": 0, "y_off": 0},
-    "Top-Right":             {"x": 0.95, "y": 0.05, "x_off": 0, "y_off": 0},
-    "Center":                {"x": 0.5, "y": 0.5, "x_off": 0, "y_off": 0},
-    "Bottom-Left":           {"x": 0.05, "y": 0.95, "x_off": 0, "y_off": 0},
-    "Bottom-Center":         {"x": 0.5, "y": 0.95, "x_off": 0, "y_off": 0},
-    "Bottom-Right":          {"x": 0.95, "y": 0.95, "x_off": 0, "y_off": 0},
-    "Tùy chỉnh":             None,
+    "Trên giữa":  {"x": 0.5, "y": 0.05},
+    "Trên trái":  {"x": 0.05, "y": 0.05},
+    "Trên phải":  {"x": 0.95, "y": 0.05},
+    "Chính giữa": {"x": 0.5, "y": 0.5},
+    "Dưới trái":  {"x": 0.05, "y": 0.95},
+    "Dưới giữa":  {"x": 0.5, "y": 0.95},
+    "Dưới phải":  {"x": 0.95, "y": 0.95},
+    "Tùy chỉnh":  None,
 }
+CUSTOM_PRESET = "Tùy chỉnh"
+
+# Vị trí gợi ý cho logo thứ 1, 2, 3, ... để các logo không chồng lên nhau khi vừa thêm vào
+DEFAULT_PRESET_ORDER = ["Trên giữa", "Trên trái", "Trên phải", "Dưới phải", "Dưới trái", "Dưới giữa", "Chính giữa"]
 
 # ==========================================
 # GIAO DIỆN WEB (STREAMLIT)
@@ -117,57 +121,95 @@ st.markdown("<p class='app-subtitle' lang='en'>Professional media watermarking p
 
 col1, col2 = st.columns([1, 2])
 
-# Nhãn không dùng emoji: trình đọc màn hình đọc tên emoji ("thước tam giác...") trước nhãn thật.
-with col1:
-    st.header("Tinh chỉnh thông số")
-    scale_ratio = st.slider("Kích thước Logo (tỉ lệ so với logo gốc)", 0.05, 1.0, 0.3, 0.05)
 
-    if "pos_x" not in st.session_state:
-        st.session_state.pos_x = 0.5
-        st.session_state.pos_y = 0.05
-        st.session_state.off_x = 0
-        st.session_state.off_y = 0
+def init_logo_state(lid, index):
+    """Giá trị ban đầu cho thông số của một logo (chỉ đặt khi logo mới xuất hiện)."""
+    if f"{lid}_preset" in st.session_state:
+        return
+    preset_name = DEFAULT_PRESET_ORDER[index % len(DEFAULT_PRESET_ORDER)]
+    preset = POSITION_PRESETS[preset_name]
+    st.session_state[f"{lid}_preset"] = preset_name
+    st.session_state[f"{lid}_scale"] = 0.3
+    st.session_state[f"{lid}_x"] = preset["x"]
+    st.session_state[f"{lid}_y"] = preset["y"]
+    st.session_state[f"{lid}_xoff"] = 0
+    st.session_state[f"{lid}_yoff"] = 0
 
-    def apply_preset():
-        choice = st.session_state.preset_choice
-        preset = POSITION_PRESETS.get(choice)
-        if preset:
-            st.session_state.pos_x = preset["x"]
-            st.session_state.pos_y = preset["y"]
-            st.session_state.off_x = preset["x_off"]
-            st.session_state.off_y = preset["y_off"]
 
-    def mark_custom():
-        # Khi chỉnh tay, ô "Vị trí định sẵn" phải phản ánh đúng trạng thái (WCAG 4.1.2 / 3.2.2)
-        st.session_state.preset_choice = "Tùy chỉnh"
+def apply_preset(lid):
+    preset = POSITION_PRESETS.get(st.session_state[f"{lid}_preset"])
+    if preset:
+        st.session_state[f"{lid}_x"] = preset["x"]
+        st.session_state[f"{lid}_y"] = preset["y"]
+        st.session_state[f"{lid}_xoff"] = 0
+        st.session_state[f"{lid}_yoff"] = 0
 
-    st.selectbox(
-        "Vị trí định sẵn",
-        list(POSITION_PRESETS.keys()),
-        index=0,
-        key="preset_choice",
-        on_change=apply_preset,
-    )
 
-    x_ratio = st.slider("Vị trí ngang (0 = trái, 1 = phải)", 0.0, 1.0, step=0.01, key="pos_x", on_change=mark_custom)
-    x_offset = st.slider("Bù trừ ngang (px)", -1000, 1000, step=5, key="off_x", on_change=mark_custom)
-    y_ratio = st.slider("Vị trí dọc (0 = trên, 1 = dưới)", 0.0, 1.0, step=0.01, key="pos_y", on_change=mark_custom)
-    y_offset = st.slider("Bù trừ dọc (px)", -1000, 1000, step=5, key="off_y", on_change=mark_custom)
+def mark_custom(lid):
+    # Khi chỉnh tay, ô "Vị trí" phải phản ánh đúng trạng thái (WCAG 4.1.2 / 3.2.2)
+    st.session_state[f"{lid}_preset"] = CUSTOM_PRESET
 
-    config = {
-        "logo_scale_ratio": scale_ratio,
-        "x_ratio": x_ratio,
-        "x_offset_px": x_offset,
-        "y_ratio": y_ratio,
-        "y_offset_px": y_offset,
+
+def render_logo_settings(lid, number, name, image_source):
+    """Một thẻ cài đặt cho một logo. Trả về dict thông số của logo đó."""
+    with st.expander(f"Logo {number}: {name}", expanded=True):
+        thumb, controls = st.columns([1, 3])
+        with thumb:
+            st.image(image_source, width=80, alt=f"Logo {number}: {name}")
+        with controls:
+            st.selectbox("Vị trí", list(POSITION_PRESETS.keys()), key=f"{lid}_preset",
+                         on_change=apply_preset, args=(lid,))
+            st.slider("Kích thước (tỉ lệ so với logo gốc)", 0.05, 1.0, step=0.05, key=f"{lid}_scale")
+        with st.popover("Tinh chỉnh vị trí", width="stretch"):
+            st.slider("Vị trí ngang (0 = trái, 1 = phải)", 0.0, 1.0, step=0.01, key=f"{lid}_x",
+                      on_change=mark_custom, args=(lid,))
+            st.slider("Vị trí dọc (0 = trên, 1 = dưới)", 0.0, 1.0, step=0.01, key=f"{lid}_y",
+                      on_change=mark_custom, args=(lid,))
+            st.slider("Bù trừ ngang (px)", -1000, 1000, step=5, key=f"{lid}_xoff",
+                      on_change=mark_custom, args=(lid,))
+            st.slider("Bù trừ dọc (px)", -1000, 1000, step=5, key=f"{lid}_yoff",
+                      on_change=mark_custom, args=(lid,))
+    return {
+        "logo_scale_ratio": st.session_state[f"{lid}_scale"],
+        "x_ratio": st.session_state[f"{lid}_x"],
+        "x_offset_px": st.session_state[f"{lid}_xoff"],
+        "y_ratio": st.session_state[f"{lid}_y"],
+        "y_offset_px": st.session_state[f"{lid}_yoff"],
     }
 
-with col2:
-    st.header("Tải file lên")
-    logo_upload = st.file_uploader("1. Tải lên Logo (Tùy chọn, PNG)", type=['png'])
 
-    # Hỗ trợ cả ảnh và video
-    bg_files = st.file_uploader("2. Chọn hoặc kéo thả Ảnh / Video cần đóng logo",
+# Nhãn không dùng emoji: trình đọc màn hình đọc tên emoji ("thước tam giác...") trước nhãn thật.
+with col1:
+    st.header("1. Logo")
+    default_available = os.path.exists(DEFAULT_LOGO_PATH)
+    use_default_logo = st.checkbox("Dùng logo mặc định", value=default_available,
+                                   disabled=not default_available, key="use_default_logo")
+    extra_logos = st.file_uploader(
+        "Thêm logo khác (PNG, có thể chọn nhiều file)",
+        type=["png"], accept_multiple_files=True, key="extra_logos",
+        help="Các logo được đóng cùng lúc lên mỗi ảnh/video. Mỗi logo có vị trí và kích thước riêng.",
+    )
+
+    # Danh sách logo theo thứ tự: logo mặc định (nếu bật) rồi tới các logo tải lên.
+    # Mỗi phần tử: (id ổn định, tên hiển thị, nguồn ảnh: đường dẫn hoặc file upload)
+    logo_entries = []
+    if use_default_logo and default_available:
+        logo_entries.append(("logo_default", "Logo mặc định", DEFAULT_LOGO_PATH))
+    for up in extra_logos or []:
+        logo_entries.append((f"logo_{getattr(up, 'file_id', up.name)}", up.name, up))
+
+    logo_settings = []
+    if not logo_entries:
+        st.warning("Chưa có logo nào. Bật logo mặc định hoặc tải lên ít nhất một logo PNG.")
+    elif len(logo_entries) > 1:
+        st.caption(f"Đang dùng {len(logo_entries)} logo. Logo ở dưới sẽ nằm đè lên logo ở trên nếu chồng nhau.")
+    for i, (lid, name, source) in enumerate(logo_entries):
+        init_logo_state(lid, i)
+        logo_settings.append((lid, source, render_logo_settings(lid, i + 1, name, source)))
+
+with col2:
+    st.header("2. Ảnh / Video")
+    bg_files = st.file_uploader("Chọn hoặc kéo thả Ảnh / Video cần đóng logo",
                                 type=['png', 'jpg', 'jpeg', 'webp', 'mp4', 'mov', 'avi'],
                                 accept_multiple_files=True)
 
@@ -226,19 +268,24 @@ if not bg_files:
         remove_path(cached["path"])
     st.stop()
 
+if not logo_settings:
+    # Cảnh báo "chưa có logo" đã hiện ở cột Logo
+    st.stop()
+
 # --- QUẢN LÝ LOGO ---
-temp_logo_path = None
+# Logo tải lên được ghi ra file tạm để FFmpeg đọc; logo mặc định dùng thẳng đường dẫn.
+temp_logo_paths = []
 try:
-    if logo_upload is not None:
-        # Lưu logo tạm để FFmpeg đọc
-        with tempfile.NamedTemporaryFile(delete=False, suffix=".png") as tmp:
-            tmp.write(logo_upload.getvalue())
-            temp_logo_path = tmp.name
-    elif os.path.exists(DEFAULT_LOGO_PATH):
-        temp_logo_path = DEFAULT_LOGO_PATH
-    else:
-        st.error("Không tìm thấy logo mặc định. Hãy tải lên một logo PNG.")
-        st.stop()
+    logos = []
+    for lid, source, settings in logo_settings:
+        if isinstance(source, str):
+            path = source
+        else:
+            with tempfile.NamedTemporaryFile(delete=False, suffix=".png") as tmp:
+                tmp.write(source.getvalue())
+            path = tmp.name
+            temp_logo_paths.append(path)
+        logos.append({"path": path, **settings})
 
     st.markdown("---")
     st.subheader("Preview & Thực thi")
@@ -260,11 +307,11 @@ try:
         if st.button("Cập nhật Preview Video"):
             with st.spinner("Đang trích xuất frame..."):
                 try:
-                    frame_bytes = extract_frame_fast_seek(preview_path, preview_ts, temp_logo_path, config)
+                    frame_bytes = extract_frame_fast_seek(preview_path, preview_ts, logos)
                     st.image(
                         frame_bytes,
                         caption=f"Preview tại {preview_ts}s",
-                        alt=f"Khung hình giây thứ {preview_ts} của video {first_file.name} sau khi đóng logo",
+                        alt=f"Khung hình giây thứ {preview_ts} của video {first_file.name} sau khi đóng {len(logos)} logo",
                     )
                 except FFmpegError as e:
                     # WCAG 3.3.1: báo lỗi bằng chữ thay vì để ứng dụng crash
@@ -272,19 +319,19 @@ try:
     else:
         with st.spinner("Đang tạo preview..."):
             try:
-                preview_bytes = preview_image_pipe(preview_path, temp_logo_path, config)
+                preview_bytes = preview_image_pipe(preview_path, logos)
                 st.image(
                     preview_bytes,
                     caption="Ảnh Preview (Ảnh đầu tiên)",
-                    alt=f"Ảnh {first_file.name} sau khi đóng logo theo vị trí và kích thước đang chọn",
+                    alt=f"Ảnh {first_file.name} sau khi đóng {len(logos)} logo theo vị trí và kích thước đang chọn",
                 )
             except FFmpegError as e:
                 st.error(f"Không tạo được preview cho {first_file.name}: {short_error(e)}")
 
     # --- XỬ LÝ BATCH ---
     # Kết quả gắn với đúng bộ file + thông số đã dùng; đổi file/thông số thì kết quả cũ bị bỏ.
-    batch_signature = (tuple(file_key(f) for f in bg_files), file_key(logo_upload) if logo_upload else None,
-                       tuple(sorted(config.items())))
+    batch_signature = (tuple(file_key(f) for f in bg_files),
+                       tuple((lid, tuple(sorted(settings.items()))) for lid, _, settings in logo_settings))
     result = st.session_state.get("result")
     if result and result["signature"] != batch_signature:
         clear_result()
@@ -317,9 +364,9 @@ try:
                         shutil.copyfileobj(f, in_f)
 
                     if f_is_video:
-                        process_video_to_file(in_path, out_path, temp_logo_path, config)
+                        process_video_to_file(in_path, out_path, logos)
                     else:
-                        process_image_to_file(in_path, out_path, temp_logo_path, config)
+                        process_image_to_file(in_path, out_path, logos)
 
                     zip_f.write(out_path, arcname=archive_name_for(f.name, f_is_video, seen_names))
                 except (FFmpegError, OSError) as e:
@@ -371,7 +418,7 @@ try:
             )
 
 finally:
-    # Dọn dẹp logo tạm nếu có
-    if logo_upload is not None and temp_logo_path and os.path.exists(temp_logo_path):
-        os.remove(temp_logo_path)
+    # Dọn dẹp các logo tạm
+    for path in temp_logo_paths:
+        remove_path(path)
 
