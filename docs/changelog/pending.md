@@ -25,3 +25,4 @@
 - Position preset switches to "Tùy chỉnh" when sliders are moved by hand.
 - Progress text now lives inside the progress bar; clearer completion message.
 - Video preview: timestamp slider limited to the real video length (ffprobe); empty-frame/FFmpeg errors shown as text instead of crashing.
+[2026-11-29] - requirements.txt - Pinned streamlit==1.67.0 (tested version; needed for st.html(unsafe_allow_javascript) and st.image(alt)).
