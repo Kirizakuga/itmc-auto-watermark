@@ -26,3 +26,16 @@
 - Progress text now lives inside the progress bar; clearer completion message.
 - Video preview: timestamp slider limited to the real video length (ffprobe); empty-frame/FFmpeg errors shown as text instead of crashing.
 [2026-11-29] - requirements.txt - Pinned streamlit==1.67.0 (tested version; needed for st.html(unsafe_allow_javascript) and st.image(alt)).
+[2026-11-29] - Tech debt and bug fixes:
+- Split FFmpeg logic into `watermark.py`; `test.py` is now only the interface. Removed unused legacy filter branch and per-file `gc.collect()`.
+- Bug: the ZIP was lost when the download button was clicked (page rerun). The result now persists in the session and can be downloaded repeatedly; it is cleared when files or settings change.
+- Bug: the whole ZIP was read into RAM on every rerun. It is now read only when the user clicks download.
+- Bug: AVI/MOV files with audio that MP4 cannot hold (WMA, MS ADPCM) failed outright. Audio now falls back to AAC.
+- Bug: WebP output used FFmpeg's default lossy quality (75). Now quality 95.
+- Bug: file names inside the ZIP were not sanitized (path components, Windows-invalid characters).
+- FFmpeg calls now have timeouts; per-file errors are listed with a short reason and full details in an expander.
+- Video preview reuses one on-disk copy of the file instead of copying it on every click.
+- Docker: `.dockerfileignore` renamed to `.dockerignore` (it was ignored before); the image now includes `.streamlit/config.toml`, so the 1.5 GB upload limit applies in Docker too.
+- Added pytest suite (`tests/`), `requirements-dev.txt` and GitHub Actions CI running in `python:3.11-slim`.
+- Untracked `.idea/` and added it to `.gitignore`.
+- Docs rewritten to match the code (CRF, preset, upload limit, processing model, supported formats; HEIC was never supported).
