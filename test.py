@@ -28,7 +28,6 @@ DEFAULT_LOGO_PATH = str(Path(__file__).resolve().parent / "logo-01.png")
 
 # Vị trí định sẵn (tên tiếng Việt cho người dùng không chuyên)
 # x/y: 0 = sát lề trái/trên, 1 = sát lề phải/dưới (lề do watermark.py tính theo kích thước ảnh).
-# Các logo cùng vị trí định sẵn được xếp thành một hàng ngang thay vì chồng lên nhau.
 POSITION_PRESETS = {
     "Trên giữa":  {"x": 0.5, "y": 0.0},
     "Trên trái":  {"x": 0.0, "y": 0.0},
@@ -175,14 +174,11 @@ def render_logo_settings(lid, number, name, image_source):
                       on_change=mark_custom, args=(lid,))
             st.slider("Vị trí dọc (0 = trên, 1 = dưới)", 0.0, 1.0, step=0.01, key=f"{lid}_y",
                       on_change=mark_custom, args=(lid,))
-            st.slider("Bù trừ ngang (px)", -1000, 1000, step=5, key=f"{lid}_xoff",
-                      on_change=mark_custom, args=(lid,))
-            st.slider("Bù trừ dọc (px)", -1000, 1000, step=5, key=f"{lid}_yoff",
-                      on_change=mark_custom, args=(lid,))
-    preset = st.session_state[f"{lid}_preset"]
+            # Nhích vài pixel so với vị trí đang chọn: ô "Vị trí" giữ nguyên tên.
+            nudge_help = "Nhích logo vài pixel so với vị trí đang chọn."
+            st.slider("Nhích ngang (px)", -1000, 1000, step=5, key=f"{lid}_xoff", help=nudge_help)
+            st.slider("Nhích dọc (px)", -1000, 1000, step=5, key=f"{lid}_yoff", help=nudge_help)
     return {
-        # Logo cùng preset được xếp chung một hàng; "Tùy chỉnh" thì đặt riêng theo x/y
-        "preset": None if preset == CUSTOM_PRESET else preset,
         "logo_scale_ratio": st.session_state[f"{lid}_scale"],
         "x_ratio": st.session_state[f"{lid}_x"],
         "x_offset_px": st.session_state[f"{lid}_xoff"],
@@ -215,7 +211,7 @@ with col1:
     if not logo_entries:
         st.warning("Chưa có logo nào. Bật logo mặc định hoặc tải lên ít nhất một logo PNG.")
     elif len(logo_entries) > 1:
-        st.caption(f"Đang dùng {len(logo_entries)} logo. Các logo chọn cùng vị trí sẽ tự xếp thành một hàng ngang, thẳng mép và cách đều nhau.")
+        st.caption(f"Đang dùng {len(logo_entries)} logo. Mỗi logo nằm đúng vị trí của nó; logo thêm sau nằm trên cùng.")
     for i, (lid, name, source) in enumerate(logo_entries):
         init_logo_state(lid, i)
         logo_settings.append((lid, source, render_logo_settings(lid, i + 1, name, source)))

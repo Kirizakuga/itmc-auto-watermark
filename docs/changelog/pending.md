@@ -58,3 +58,7 @@
 - Margins were a fraction of the leftover space, so logos of different shapes sat at different distances from the edge; there is now one fixed margin.
 - Logos with the same position now line up in a row instead of stacking; left / centre / right groups on the same edge no longer overlap, and shrink together if needed.
 - Transparent padding around PNG logos is trimmed before sizing and placing.
+[2026-11-30] - watermark.py, test.py - Simplified logo placement.
+- Removed the automatic rows / push-aside layout: it could move an existing (nudged) logo when a new one was added.
+- Each logo now sits exactly where its own settings put it; adding a logo never moves the others, and newer logos are drawn on top.
+- The pixel "Nhích" sliders keep the chosen position name instead of switching it to "Tùy chỉnh".

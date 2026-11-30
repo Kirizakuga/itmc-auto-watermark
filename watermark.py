@@ -40,9 +40,8 @@ def is_video_name(name, mime_type=""):
 
 
 # --- BỐ CỤC LOGO ---
-# Khoảng cách từ mép ảnh tới logo, và giữa các logo cùng hàng: tỉ lệ theo cạnh ngắn của ảnh.
+# Khoảng cách từ mép ảnh tới logo: tỉ lệ theo cạnh ngắn của ảnh.
 MARGIN_RATIO = 0.03
-GAP_RATIO = 0.02
 
 _SIZE_RE = re.compile(r"\bs:(\d+)x(\d+)\b")
 
@@ -114,93 +113,32 @@ def compute_layout(width, height, logos, logo_sizes):
     """
     Tính kích thước và vị trí (pixel) của từng logo trên khung hình width x height.
 
+    Mỗi logo được đặt độc lập theo đúng thông số của nó; logo này không bao giờ làm dời logo khác.
+    Logo đứng sau trong danh sách được vẽ đè lên trên.
+
     - Kích thước: căn bậc hai diện tích logo = logo_scale_ratio x cạnh ngắn của ảnh, nên logo trông như
-      nhau trên ảnh nhỏ/lớn, ngang/dọc, và logo dài/vuông/cao có độ lớn tương đương.
+      nhau trên ảnh nhỏ/lớn, ngang/dọc, và logo dài/vuông/cao có độ lớn tương đương; không vượt quá
+      vùng ảnh trừ lề.
     - Vị trí: x_ratio/y_ratio (0..1) trong vùng ảnh trừ lề, nên 0 = sát lề trái/trên, 1 = sát lề phải/dưới,
-      mọi logo cách mép ảnh cùng một khoảng.
-    - Các logo cùng một "preset" được xếp thành một hàng ngang, cách nhau đều, căn theo mép trên
-      (hàng trên), giữa (hàng giữa) hoặc mép dưới (hàng dưới).
-    - Các hàng cùng dải (vd: Trên trái, Trên giữa, Trên phải) không đè lên nhau; cả dải tự thu nhỏ
-      nếu không vừa chiều ngang ảnh.
-    - x_offset_px/y_offset_px cộng thêm sau cùng.
+      mọi logo cách mép ảnh cùng một khoảng. x_offset_px/y_offset_px là phần nhích thêm.
 
     Trả về list (w, h, x, y) theo thứ tự `logos`.
     """
     short_side = min(width, height)
     margin = MARGIN_RATIO * short_side
-    gap = GAP_RATIO * short_side
     usable_w = width - 2 * margin
-
     usable_h = height - 2 * margin
-    sizes = []
-    for logo, (lw, lh) in zip(logos, logo_sizes):
-        # Cùng "độ lớn thị giác": căn bậc hai diện tích logo = tỉ lệ x cạnh ngắn của ảnh,
-        # nên logo dài và logo vuông trông nặng như nhau; không vượt quá vùng ảnh trừ lề.
-        target = logo.get("logo_scale_ratio", 0.3) * short_side
-        factor = target / (lw * lh) ** 0.5
-        factor = min(factor, usable_w / lw, usable_h / lh)
-        sizes.append([lw * factor, lh * factor])
-
-    def ratios(logo):
-        return (min(max(logo.get("x_ratio", 0.5), 0.0), 1.0),
-                min(max(logo.get("y_ratio", 0.0), 0.0), 1.0))
-
-    # Nhóm các logo dùng cùng preset thành một hàng; logo tuỳ chỉnh (preset rỗng) đứng riêng.
-    groups = {}
-    for i, logo in enumerate(logos):
-        key = logo.get("preset") or f"__single_{i}"
-        groups.setdefault(key, []).append(i)
-
-    # Các nhóm preset cùng một dải ngang (trên / giữa / dưới) dùng chung một dải để không đè nhau:
-    # nhóm trái sát lề trái, nhóm phải sát lề phải, nhóm giữa nằm giữa nhưng bị đẩy ra nếu chạm
-    # hai nhóm kia; cả dải thu nhỏ đều nếu không vừa chiều ngang ảnh.
-    bands = {}
-    for key, members in groups.items():
-        band_key = ratios(logos[members[0]])[1] if logos[members[0]].get("preset") else key
-        bands.setdefault(band_key, []).append(members)
-
-    def row_width(members):
-        return sum(sizes[i][0] for i in members) + gap * (len(members) - 1)
-
-    placements = [None] * len(logos)
-    for band_groups in bands.values():
-        band_groups.sort(key=lambda m: ratios(logos[m[0]])[0])
-        all_gaps = sum(gap * (len(m) - 1) for m in band_groups) + gap * (len(band_groups) - 1)
-        total = sum(row_width(m) for m in band_groups) + gap * (len(band_groups) - 1)
-        if total > usable_w:
-            # Chỉ thu nhỏ logo, khoảng cách giữ nguyên
-            shrink = (usable_w - all_gaps) / (total - all_gaps)
-            for m in band_groups:
-                for i in m:
-                    sizes[i][0] *= shrink
-                    sizes[i][1] *= shrink
-
-        # Vị trí x mong muốn của từng nhóm, rồi đẩy sang phải để nhóm sau không đè nhóm trước,
-        # và kéo về trái nếu tràn lề phải.
-        starts = [margin + (usable_w - row_width(m)) * ratios(logos[m[0]])[0] for m in band_groups]
-        for k in range(1, len(band_groups)):
-            prev_end = starts[k - 1] + row_width(band_groups[k - 1])
-            starts[k] = max(starts[k], prev_end + gap)
-        limit = width - margin
-        for k in range(len(band_groups) - 1, -1, -1):
-            starts[k] = min(starts[k], limit - row_width(band_groups[k]))
-            limit = starts[k] - gap
-
-        for members, x in zip(band_groups, starts):
-            y_ratio = ratios(logos[members[0]])[1]
-            for i in members:
-                w, h = sizes[i]
-                y = margin + (usable_h - h) * y_ratio
-                placements[i] = (w, h, x, y)
-                x += w + gap
 
     result = []
-    for logo, (w, h, x, y) in zip(logos, placements):
-        result.append((
-            _even(w), _even(h),
-            int(round(x)) + int(logo.get("x_offset_px", 0)),
-            int(round(y)) + int(logo.get("y_offset_px", 0)),
-        ))
+    for logo, (lw, lh) in zip(logos, logo_sizes):
+        target = logo.get("logo_scale_ratio", 0.3) * short_side
+        factor = min(target / (lw * lh) ** 0.5, usable_w / lw, usable_h / lh)
+        w, h = lw * factor, lh * factor
+        x_ratio = min(max(logo.get("x_ratio", 0.5), 0.0), 1.0)
+        y_ratio = min(max(logo.get("y_ratio", 0.0), 0.0), 1.0)
+        x = margin + (usable_w - w) * x_ratio + int(logo.get("x_offset_px", 0))
+        y = margin + (usable_h - h) * y_ratio + int(logo.get("y_offset_px", 0))
+        result.append((_even(w), _even(h), int(round(x)), int(round(y))))
     return result
 
 

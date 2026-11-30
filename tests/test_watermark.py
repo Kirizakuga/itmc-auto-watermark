@@ -81,53 +81,20 @@ def test_same_margin_from_every_edge_whatever_the_logo_shape():
             assert abs((H - (y + h)) - m) <= 2
 
 
-def test_same_preset_logos_form_an_aligned_row_without_overlap():
-    W, H = 1920, 1080
-    logos = [L(preset="Trên giữa") for _ in range(4)]
-    shapes = [(600, 150), (300, 300), (150, 400), (500, 500)]
-    boxes = wm.compute_layout(W, H, logos, shapes)
-    m = round(wm.MARGIN_RATIO * H)
-    assert all(abs(y - m) <= 2 for _, _, _, y in boxes)            # cùng mép trên
-    for (w, _, x, _), (_, _, nx, _) in zip(boxes, boxes[1:]):
-        assert nx > x + w                                          # không chồng nhau
-    left = boxes[0][2]
-    right = W - (boxes[-1][2] + boxes[-1][0])
-    assert abs(left - right) <= 3                                  # cả hàng nằm giữa
-
-
-def test_bottom_row_aligns_bottom_edges():
-    W, H = 1920, 1080
-    boxes = wm.compute_layout(W, H, [L(preset="Dưới phải", x_ratio=1.0, y_ratio=1.0)] * 3,
-                              [(600, 150), (300, 300), (150, 400)])
-    m = round(wm.MARGIN_RATIO * H)
-    assert all(abs(H - (y + h) - m) <= 2 for w, h, x, y in boxes)
-    assert abs(W - (boxes[-1][2] + boxes[-1][0]) - m) <= 2         # hàng sát lề phải
+def test_nudge_moves_the_logo_by_exactly_that_many_pixels():
+    plain, = wm.compute_layout(1920, 1080, [L()], [(2885, 655)])
+    nudged, = wm.compute_layout(1920, 1080, [L(x_offset_px=40, y_offset_px=-10)], [(2885, 655)])
+    assert (nudged[2] - plain[2], nudged[3] - plain[3]) == (40, -10)
 
 
 @pytest.mark.parametrize("W,H", [(1920, 1080), (1080, 1920), (640, 480)])
-def test_left_centre_right_on_same_edge_never_overlap(W, H):
-    logos = [L(preset="Trên trái", x_ratio=0.0), L(preset="Trên giữa", x_ratio=0.5), L(preset="Trên giữa", x_ratio=0.5),
-             L(preset="Trên phải", x_ratio=1.0)]
-    shapes = [(600, 150), (2885, 655), (300, 300), (300, 300)]
-    boxes = sorted(wm.compute_layout(W, H, logos, shapes), key=lambda b: b[2])
-    m = wm.MARGIN_RATIO * min(W, H)
-    for (w, _, x, _), (_, _, nx, _) in zip(boxes, boxes[1:]):
-        assert nx >= x + w                                         # không đè nhau
-    assert boxes[0][2] >= m - 2 and boxes[-1][2] + boxes[-1][0] <= W - m + 2   # trong lề
-
-
-def test_row_too_wide_shrinks_to_fit_inside_margins():
-    W, H = 640, 480
-    boxes = wm.compute_layout(W, H, [L(preset="Trên giữa", logo_scale_ratio=0.8)] * 6, [(300, 300)] * 6)
-    m = wm.MARGIN_RATIO * H
-    assert boxes[0][2] >= m - 2
-    assert boxes[-1][2] + boxes[-1][0] <= W - m + 2
-
-
-def test_custom_logos_are_not_grouped_and_offsets_apply():
-    boxes = wm.compute_layout(1000, 1000, [L(x_ratio=0.0, x_offset_px=7, y_offset_px=-3), L(x_ratio=0.0)],
-                              [(100, 100), (100, 100)])
-    assert boxes[0][2] == boxes[1][2] + 7 and boxes[0][3] == boxes[1][3] - 3
+def test_adding_a_logo_never_moves_the_existing_ones(W, H):
+    # Logo mặc định ở giữa, nhích sang phải; thêm logo mới bên trái -> logo cũ giữ nguyên tuyệt đối
+    existing = [L(x_ratio=0.5, x_offset_px=60), L(x_ratio=1.0, y_ratio=1.0)]
+    shapes = [(2885, 655), (300, 300)]
+    before = wm.compute_layout(W, H, existing, shapes)
+    after = wm.compute_layout(W, H, existing + [L(x_ratio=0.0, logo_scale_ratio=0.6)], shapes + [(600, 150)])
+    assert after[:2] == before
 
 
 def test_logo_bigger_than_image_is_capped():
