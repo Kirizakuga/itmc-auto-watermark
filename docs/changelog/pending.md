@@ -65,3 +65,7 @@
 [2026-11-30] - watermark.py, test.py - Feature: the first photo's logo layout is stamped on every photo.
 - Logos are arranged once on the first uploaded file (the preview); that exact block of logos, with the same sizes and gaps, is scaled and placed against the same edge on every other photo or video in the batch.
 - Before, each photo was laid out on its own, so on photos of a different shape the spacing between logos changed and logos could overlap.
+[2026-11-30] - logo_editor.py, test.py, watermark.py - Feature: drag-and-drop logo editor.
+- Replaces the position menus and sliders: logos are dragged and resized directly on the first photo (or a chosen video frame); keyboard alternative with arrow keys and + / -.
+- The arrangement is applied identically, scaled, to every file in the batch. The processed output matches the editor to within 0.1%.
+- Removed the automatic layout code (compute_layout) that caused the placement bugs.

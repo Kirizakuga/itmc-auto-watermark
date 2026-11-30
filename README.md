@@ -40,6 +40,7 @@ python -m pytest tests
 |---|---|
 | `test.py` | Streamlit interface (app entry point) |
 | `watermark.py` | FFmpeg processing core, no Streamlit dependency |
+| `logo_editor.py` | Drag-and-drop logo editor (Streamlit custom component) |
 | `tests/` | Pytest suite, runs real FFmpeg on generated media |
 | `.streamlit/config.toml` | Upload limit and server settings |
 | `docs/` | PRD, architecture, technical spec, changelog |

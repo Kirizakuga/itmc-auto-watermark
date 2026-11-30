@@ -40,9 +40,6 @@ def is_video_name(name, mime_type=""):
 
 
 # --- BỐ CỤC LOGO ---
-# Khoảng cách từ mép ảnh tới logo: tỉ lệ theo cạnh ngắn của ảnh.
-MARGIN_RATIO = 0.03
-
 _SIZE_RE = re.compile(r"\bs:(\d+)x(\d+)\b")
 
 
@@ -109,36 +106,21 @@ def _even(value):
     return max(2, int(round(value / 2)) * 2)
 
 
-def compute_layout(width, height, logos, logo_sizes):
+def boxes_to_placements(logos, logo_sizes, reference_size):
     """
-    Tính kích thước và vị trí (pixel) của từng logo trên khung hình width x height.
+    Đổi vị trí người dùng kéo-thả trên ảnh mẫu sang pixel trên ảnh mẫu.
 
-    Mỗi logo được đặt độc lập theo đúng thông số của nó; logo này không bao giờ làm dời logo khác.
-    Logo đứng sau trong danh sách được vẽ đè lên trên.
-
-    - Kích thước: căn bậc hai diện tích logo = logo_scale_ratio x cạnh ngắn của ảnh, nên logo trông như
-      nhau trên ảnh nhỏ/lớn, ngang/dọc, và logo dài/vuông/cao có độ lớn tương đương; không vượt quá
-      vùng ảnh trừ lề.
-    - Vị trí: x_ratio/y_ratio (0..1) trong vùng ảnh trừ lề, nên 0 = sát lề trái/trên, 1 = sát lề phải/dưới,
-      mọi logo cách mép ảnh cùng một khoảng. x_offset_px/y_offset_px là phần nhích thêm.
-
-    Trả về list (w, h, x, y) theo thứ tự `logos`.
+    Mỗi logo có "box" = {"x", "y", "w"}: góc trên-trái và bề rộng, tính theo tỉ lệ ảnh mẫu
+    (x, w theo chiều rộng; y theo chiều cao). Chiều cao suy ra từ tỉ lệ khung của logo
+    (sau khi bỏ viền trong suốt). Trả về list (w, h, x, y) pixel.
     """
-    short_side = min(width, height)
-    margin = MARGIN_RATIO * short_side
-    usable_w = width - 2 * margin
-    usable_h = height - 2 * margin
-
+    rw, rh = reference_size
     result = []
     for logo, (lw, lh) in zip(logos, logo_sizes):
-        target = logo.get("logo_scale_ratio", 0.3) * short_side
-        factor = min(target / (lw * lh) ** 0.5, usable_w / lw, usable_h / lh)
-        w, h = lw * factor, lh * factor
-        x_ratio = min(max(logo.get("x_ratio", 0.5), 0.0), 1.0)
-        y_ratio = min(max(logo.get("y_ratio", 0.0), 0.0), 1.0)
-        x = margin + (usable_w - w) * x_ratio + int(logo.get("x_offset_px", 0))
-        y = margin + (usable_h - h) * y_ratio + int(logo.get("y_offset_px", 0))
-        result.append((_even(w), _even(h), int(round(x)), int(round(y))))
+        box = logo["box"]
+        w = max(box["w"], 0.005) * rw
+        h = w * lh / lw
+        result.append((_even(w), _even(h), int(round(box["x"] * rw)), int(round(box["y"] * rh))))
     return result
 
 
@@ -201,16 +183,16 @@ def get_ffmpeg_filter(media_path, logos, reference_size=None):
     """
     Đọc kích thước file nền và các logo, tính bố cục, trả về filter_complex.
 
-    reference_size: kích thước ảnh mẫu (ảnh đầu tiên người dùng xem preview). Bố cục logo được xếp
-    trên ảnh mẫu rồi đóng y hệt (như một con dấu, co giãn theo ảnh) lên file này. Bỏ trống = tự xếp
-    trên chính file này.
+    reference_size: kích thước ảnh mẫu (ảnh đầu tiên, nơi người dùng kéo-thả logo). Bố cục logo trên
+    ảnh mẫu được đóng y hệt (như một con dấu, co giãn theo ảnh) lên file này. Bỏ trống = chính file này
+    là ảnh mẫu.
     """
     if not logos:
         raise ValueError("Cần ít nhất một logo.")
     size = frame_size(media_path)
     reference = tuple(reference_size) if reference_size else size
     infos = [logo_info(logo["path"]) for logo in logos]
-    placements = compute_layout(reference[0], reference[1], logos, [(w, h) for w, h, _ in infos])
+    placements = boxes_to_placements(logos, [(w, h) for w, h, _ in infos], reference)
     placements = fit_layout_to(placements, reference, size)
     return build_filter(placements, [crop for _, _, crop in infos])
 
@@ -297,6 +279,30 @@ def process_video_to_file(input_path, output_path, logos, reference_size=None):
             raise
         _run(build(["-c:a", "aac", "-b:a", "192k"]), VIDEO_TIMEOUT)
     return output_path
+
+
+def editor_background_jpeg(path, timestamp=None, max_width=1200):
+    """Ảnh nền cho trình kéo-thả: 1 khung hình (thu nhỏ, chưa có logo) dạng JPEG bytes."""
+    cmd = ["ffmpeg", "-y", "-nostdin", "-loglevel", "error"]
+    if timestamp:
+        cmd += ["-ss", str(timestamp)]
+    cmd += ["-i", path, "-frames:v", "1", "-vf", f"scale='min({max_width},iw)':-2",
+            "-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "4", "pipe:1"]
+    data = _run(cmd, PREVIEW_TIMEOUT, capture_stdout=True)
+    if not data:
+        raise FFmpegError("Không có khung hình tại thời điểm này. Hãy chọn thời điểm nhỏ hơn.")
+    return data
+
+
+def editor_logo_png(path, max_side=480):
+    """Logo cho trình kéo-thả: đã bỏ viền trong suốt, thu nhỏ, dạng PNG bytes."""
+    width, height, crop = logo_info(path)
+    scale = min(1.0, max_side / max(width, height))
+    vf = f"crop={crop[0]}:{crop[1]}:{crop[2]}:{crop[3]}," if crop else ""
+    vf += f"scale={_even(width * scale)}:{_even(height * scale)}"
+    cmd = ["ffmpeg", "-y", "-nostdin", "-loglevel", "error", "-i", path, "-frames:v", "1",
+           "-vf", vf, "-f", "image2pipe", "-vcodec", "png", "pipe:1"]
+    return _run(cmd, PREVIEW_TIMEOUT, capture_stdout=True)
 
 
 def get_video_duration(video_path):

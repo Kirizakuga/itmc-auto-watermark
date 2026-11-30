@@ -8,8 +8,8 @@ import watermark as wm
 
 ROOT = Path(__file__).resolve().parent.parent
 LOGO = str(ROOT / "logo-01.png")
-CONFIG = {"logo_scale_ratio": 0.3, "x_ratio": 0.5, "x_offset_px": 0, "y_ratio": 0.05, "y_offset_px": 0}
-LOGOS = [{"path": LOGO, **CONFIG}]
+BOX = {"x": 0.35, "y": 0.03, "w": 0.3}
+LOGOS = [{"path": LOGO, "box": BOX}]
 
 
 def ffmpeg(*args):
@@ -45,55 +45,19 @@ def make_video(tmp_path, audio_codec, ext, duration=2):
 
 # --- filter ---
 
-def L(**kw):
-    base = {"logo_scale_ratio": 0.3, "x_ratio": 0.5, "y_ratio": 0.0, "x_offset_px": 0, "y_offset_px": 0}
-    return {**base, **kw}
+def B(x, y, w):
+    return {"box": {"x": x, "y": y, "w": w}}
 
 
-def test_size_follows_the_image_not_the_logo_file():
-    # Cùng tỉ lệ 0.3 -> cùng tỉ lệ so với ảnh, dù logo gốc 100px hay 2000px, ảnh nhỏ hay lớn
-    for logo_px in (100, 2000):
-        for (W, H) in ((640, 480), (4000, 3000)):
-            (w, h, _, _), = wm.compute_layout(W, H, [L()], [(logo_px, logo_px)])
-            assert abs(w - 0.3 * H) <= 2 and abs(h - 0.3 * H) <= 2
+def test_box_becomes_pixels_on_the_reference_photo():
+    (w, h, x, y), = wm.boxes_to_placements([B(0.25, 0.1, 0.5)], [(400, 100)], (1920, 1080))
+    assert (w, h, x, y) == (960, 240, 480, 108)       # cao = rộng x tỉ lệ khung của logo
 
 
-def test_wide_and_square_logos_get_the_same_visual_weight():
-    (w1, h1, _, _), (w2, h2, _, _) = wm.compute_layout(
-        1920, 1080, [L(x_ratio=0.0), L(x_ratio=1.0)], [(400, 100), (200, 200)])
-    assert abs((w1 * h1) ** 0.5 - (w2 * h2) ** 0.5) <= 4
-
-
-def test_same_margin_from_every_edge_whatever_the_logo_shape():
-    W, H = 1920, 1080
-    m = round(wm.MARGIN_RATIO * H)
-    corners = [L(x_ratio=0.0, y_ratio=0.0), L(x_ratio=1.0, y_ratio=0.0),
-               L(x_ratio=0.0, y_ratio=1.0), L(x_ratio=1.0, y_ratio=1.0)]
-    shapes = [(600, 150), (150, 400), (300, 300), (900, 200)]
-    for (w, h, x, y), c in zip(wm.compute_layout(W, H, corners, shapes), corners):
-        if c["x_ratio"] == 0.0:
-            assert abs(x - m) <= 2
-        else:
-            assert abs((W - (x + w)) - m) <= 2
-        if c["y_ratio"] == 0.0:
-            assert abs(y - m) <= 2
-        else:
-            assert abs((H - (y + h)) - m) <= 2
-
-
-def test_nudge_moves_the_logo_by_exactly_that_many_pixels():
-    plain, = wm.compute_layout(1920, 1080, [L()], [(2885, 655)])
-    nudged, = wm.compute_layout(1920, 1080, [L(x_offset_px=40, y_offset_px=-10)], [(2885, 655)])
-    assert (nudged[2] - plain[2], nudged[3] - plain[3]) == (40, -10)
-
-
-@pytest.mark.parametrize("W,H", [(1920, 1080), (1080, 1920), (640, 480)])
-def test_adding_a_logo_never_moves_the_existing_ones(W, H):
-    # Logo mặc định ở giữa, nhích sang phải; thêm logo mới bên trái -> logo cũ giữ nguyên tuyệt đối
-    existing = [L(x_ratio=0.5, x_offset_px=60), L(x_ratio=1.0, y_ratio=1.0)]
-    shapes = [(2885, 655), (300, 300)]
-    before = wm.compute_layout(W, H, existing, shapes)
-    after = wm.compute_layout(W, H, existing + [L(x_ratio=0.0, logo_scale_ratio=0.6)], shapes + [(600, 150)])
+def test_adding_a_logo_never_moves_the_existing_ones():
+    existing = [B(0.4, 0.03, 0.3), B(0.8, 0.8, 0.15)]
+    before = wm.boxes_to_placements(existing, [(2885, 655), (300, 300)], (1920, 1080))
+    after = wm.boxes_to_placements(existing + [B(0.0, 0.0, 0.5)], [(2885, 655), (300, 300), (600, 150)], (1920, 1080))
     assert after[:2] == before
 
 
@@ -105,16 +69,15 @@ def _stamp(boxes):
 
 
 def test_same_photo_size_as_reference_is_unchanged():
-    boxes = wm.compute_layout(1920, 1080, [L(), L(x_ratio=0.0)], [(2885, 655), (300, 300)])
+    boxes = wm.boxes_to_placements([B(0.4, 0.03, 0.3), B(0.03, 0.03, 0.2)], [(2885, 655), (300, 300)], (1920, 1080))
     assert wm.fit_layout_to(boxes, (1920, 1080), (1920, 1080)) == boxes
 
 
 @pytest.mark.parametrize("target", [(3840, 2160), (640, 480), (1080, 1920), (4000, 3000), (1200, 300)])
 def test_logo_block_from_first_photo_is_stamped_identically_on_every_photo(target):
     ref = (1920, 1080)
-    logos = [L(x_ratio=0.5, x_offset_px=60), L(x_ratio=0.0), L(x_ratio=1.0, logo_scale_ratio=0.2)]
-    shapes = [(2885, 655), (600, 150), (300, 300)]
-    boxes = wm.compute_layout(*ref, logos, shapes)
+    boxes = wm.boxes_to_placements([B(0.42, 0.03, 0.35), B(0.03, 0.03, 0.2), B(0.9, 0.03, 0.07)],
+                                   [(2885, 655), (600, 150), (300, 300)], ref)
     stamped = wm.fit_layout_to(boxes, ref, target)
     assert _stamp(stamped) == pytest.approx(_stamp(boxes), abs=0.012)   # cùng hình dạng khối, cùng khoảng cách
     W, H = target
@@ -126,7 +89,7 @@ def test_logo_block_from_first_photo_is_stamped_identically_on_every_photo(targe
 
 def test_bottom_block_stays_on_the_bottom_edge():
     ref, target = (1920, 1080), (1080, 1920)
-    boxes = wm.compute_layout(*ref, [L(x_ratio=1.0, y_ratio=1.0)], [(300, 300)])
+    boxes = wm.boxes_to_placements([B(0.8, 0.7, 0.15)], [(300, 300)], ref)
     (w, h, x, y), = wm.fit_layout_to(boxes, ref, target)
     scale = min(target[0] / ref[0], target[1] / ref[1])
     assert abs((target[1] - (y + h)) - (ref[1] - (boxes[0][3] + boxes[0][1])) * scale) <= 2
@@ -140,20 +103,23 @@ def test_batch_uses_first_photo_layout(tmp_path):
     ffmpeg("-f", "lavfi", "-i", "color=c=black:s=400x800", "-frames:v", "1", str(other))
     red = tmp_path / "red.png"
     ffmpeg("-f", "lavfi", "-i", "color=c=red:s=200x100", "-frames:v", "1", str(red))
-    logos = [{"path": str(red), "logo_scale_ratio": 0.3, "x_ratio": 0.5, "y_ratio": 0.0}]
+    logos = [{"path": str(red), "box": {"x": 0.35, "y": 0.03, "w": 0.3}}]
     out_a = tmp_path / "a.png"; out_b = tmp_path / "b.png"
     wm.process_image_to_file(str(first), str(out_a), logos, reference_size=(800, 400))
     wm.process_image_to_file(str(other), str(out_b), logos, reference_size=(800, 400))
     box_a = Image.open(out_a).convert("L").getbbox()
     box_b = Image.open(out_b).convert("L").getbbox()
+    assert box_a == (280, 12, 520, 132)              # đúng vị trí kéo-thả trên ảnh mẫu
     wa, wb = box_a[2] - box_a[0], box_b[2] - box_b[0]
     assert abs(wa / 800 - wb / 400) < 0.02          # cùng tỉ lệ bề ngang so với ảnh
     assert box_b[1] < 20                            # vẫn ở sát mép trên
 
 
-def test_logo_bigger_than_image_is_capped():
-    (w, h, x, y), = wm.compute_layout(640, 480, [L(logo_scale_ratio=0.8)], [(2935, 703)])
-    assert w <= 640 - 2 * wm.MARGIN_RATIO * 480 + 2 and x >= 0
+def test_editor_assets(tmp_path, odd_jpg):
+    bg = wm.editor_background_jpeg(odd_jpg, max_width=320)
+    assert bg[:2] == b"\xff\xd8"
+    png = wm.editor_logo_png(LOGO, max_side=200)
+    assert png.startswith(b"\x89PNG")
 
 
 def test_build_filter_chains_logos_with_crop():
@@ -330,8 +296,8 @@ def test_two_logos_land_in_their_own_corners(tmp_path):
     red = solid_png(tmp_path, "red.png", "red")
     blue = solid_png(tmp_path, "blue.png", "blue")
     logos = [
-        {"path": red, "logo_scale_ratio": 0.5, "x_ratio": 0.0, "y_ratio": 0.0},   # trên-trái
-        {"path": blue, "logo_scale_ratio": 0.5, "x_ratio": 1.0, "y_ratio": 1.0},  # dưới-phải
+        {"path": red, "box": {"x": 0.0, "y": 0.0, "w": 0.3}},     # trên-trái
+        {"path": blue, "box": {"x": 0.7, "y": 0.6, "w": 0.3}},    # dưới-phải
     ]
     out = tmp_path / "out.png"
     wm.process_image_to_file(bg, str(out), logos)
@@ -349,7 +315,7 @@ def test_later_logo_is_drawn_on_top(tmp_path):
     bg = solid_png(tmp_path, "bg.png", "black", "200x200")
     red = solid_png(tmp_path, "red.png", "red")
     blue = solid_png(tmp_path, "blue.png", "blue")
-    same_spot = {"logo_scale_ratio": 1.0, "x_ratio": 0.5, "y_ratio": 0.5}
+    same_spot = {"box": {"x": 0.25, "y": 0.25, "w": 0.5}}
     out = tmp_path / "out.png"
     wm.process_image_to_file(bg, str(out), [{"path": red, **same_spot}, {"path": blue, **same_spot}])
     r, g, b = Image.open(out).convert("RGB").getpixel((100, 100))
@@ -359,9 +325,9 @@ def test_later_logo_is_drawn_on_top(tmp_path):
 def test_video_and_preview_with_three_logos(tmp_path):
     src = make_video(tmp_path, "aac", "mp4")
     logos = [
-        {"path": LOGO, **CONFIG},
-        {"path": solid_png(tmp_path, "a.png", "red"), "x_ratio": 0.0, "y_ratio": 1.0, "logo_scale_ratio": 0.3},
-        {"path": solid_png(tmp_path, "b.png", "blue"), "x_ratio": 1.0, "y_ratio": 1.0, "logo_scale_ratio": 0.3},
+        {"path": LOGO, "box": BOX},
+        {"path": solid_png(tmp_path, "a.png", "red"), "box": {"x": 0.0, "y": 0.7, "w": 0.2}},
+        {"path": solid_png(tmp_path, "b.png", "blue"), "box": {"x": 0.8, "y": 0.7, "w": 0.2}},
     ]
     out = tmp_path / "out.mp4"
     wm.process_video_to_file(src, str(out), logos)

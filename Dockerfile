@@ -25,7 +25,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY --chown=user .streamlit/config.toml .streamlit/config.toml
 
 # Copy code và logo vào trong container
-COPY --chown=user watermark.py test.py logo-01.png ./
+COPY --chown=user watermark.py logo_editor.py test.py logo-01.png ./
 
 USER user
 

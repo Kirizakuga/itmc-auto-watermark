@@ -14,35 +14,20 @@ importlib.reload(watermark)
 
 from watermark import (  # noqa: E402
     FFmpegError,
-    frame_size,
     archive_name_for,
-    extract_frame_fast_seek,
+    editor_background_jpeg,
+    editor_logo_png,
+    frame_size,
     get_video_duration,
     is_video_name,
-    preview_image_pipe,
+    logo_info,
     process_image_to_file,
     process_video_to_file,
 )
+from logo_editor import default_box, logo_editor  # noqa: E402
 
 # --- ĐƯỜNG DẪN LOGO MẶC ĐỊNH ---
 DEFAULT_LOGO_PATH = str(Path(__file__).resolve().parent / "logo-01.png")
-
-# Vị trí định sẵn (tên tiếng Việt cho người dùng không chuyên)
-# x/y: 0 = sát lề trái/trên, 1 = sát lề phải/dưới (lề do watermark.py tính theo kích thước ảnh).
-POSITION_PRESETS = {
-    "Trên giữa":  {"x": 0.5, "y": 0.0},
-    "Trên trái":  {"x": 0.0, "y": 0.0},
-    "Trên phải":  {"x": 1.0, "y": 0.0},
-    "Chính giữa": {"x": 0.5, "y": 0.5},
-    "Dưới trái":  {"x": 0.0, "y": 1.0},
-    "Dưới giữa":  {"x": 0.5, "y": 1.0},
-    "Dưới phải":  {"x": 1.0, "y": 1.0},
-    "Tùy chỉnh":  None,
-}
-CUSTOM_PRESET = "Tùy chỉnh"
-
-# Vị trí gợi ý cho logo thứ 1, 2, 3, ... để các logo không chồng lên nhau khi vừa thêm vào
-DEFAULT_PRESET_ORDER = ["Trên giữa", "Trên trái", "Trên phải", "Dưới phải", "Dưới trái", "Dưới giữa", "Chính giữa"]
 
 # ==========================================
 # GIAO DIỆN WEB (STREAMLIT)
@@ -131,63 +116,6 @@ st.markdown("<p class='app-subtitle' lang='en'>Professional media watermarking p
 col1, col2 = st.columns([1, 2])
 
 
-def init_logo_state(lid, index):
-    """Giá trị ban đầu cho thông số của một logo (chỉ đặt khi logo mới xuất hiện)."""
-    if f"{lid}_preset" in st.session_state:
-        return
-    preset_name = DEFAULT_PRESET_ORDER[index % len(DEFAULT_PRESET_ORDER)]
-    preset = POSITION_PRESETS[preset_name]
-    st.session_state[f"{lid}_preset"] = preset_name
-    st.session_state[f"{lid}_scale"] = 0.3
-    st.session_state[f"{lid}_x"] = preset["x"]
-    st.session_state[f"{lid}_y"] = preset["y"]
-    st.session_state[f"{lid}_xoff"] = 0
-    st.session_state[f"{lid}_yoff"] = 0
-
-
-def apply_preset(lid):
-    preset = POSITION_PRESETS.get(st.session_state[f"{lid}_preset"])
-    if preset:
-        st.session_state[f"{lid}_x"] = preset["x"]
-        st.session_state[f"{lid}_y"] = preset["y"]
-        st.session_state[f"{lid}_xoff"] = 0
-        st.session_state[f"{lid}_yoff"] = 0
-
-
-def mark_custom(lid):
-    # Khi chỉnh tay, ô "Vị trí" phải phản ánh đúng trạng thái (WCAG 4.1.2 / 3.2.2)
-    st.session_state[f"{lid}_preset"] = CUSTOM_PRESET
-
-
-def render_logo_settings(lid, number, name, image_source):
-    """Một thẻ cài đặt cho một logo. Trả về dict thông số của logo đó."""
-    with st.expander(f"Logo {number}: {name}", expanded=True):
-        thumb, controls = st.columns([1, 3])
-        with thumb:
-            st.image(image_source, width=80, alt=f"Logo {number}: {name}")
-        with controls:
-            st.selectbox("Vị trí", list(POSITION_PRESETS.keys()), key=f"{lid}_preset",
-                         on_change=apply_preset, args=(lid,))
-            st.slider("Kích thước (so với cạnh ngắn của ảnh)", 0.05, 0.8, step=0.05, key=f"{lid}_scale",
-                      help="Logo có cùng độ lớn trên mọi ảnh, dù ảnh to hay nhỏ, ngang hay dọc.")
-        with st.popover("Tinh chỉnh vị trí", width="stretch"):
-            st.slider("Vị trí ngang (0 = trái, 1 = phải)", 0.0, 1.0, step=0.01, key=f"{lid}_x",
-                      on_change=mark_custom, args=(lid,))
-            st.slider("Vị trí dọc (0 = trên, 1 = dưới)", 0.0, 1.0, step=0.01, key=f"{lid}_y",
-                      on_change=mark_custom, args=(lid,))
-            # Nhích vài pixel so với vị trí đang chọn: ô "Vị trí" giữ nguyên tên.
-            nudge_help = "Nhích logo vài pixel so với vị trí đang chọn."
-            st.slider("Nhích ngang (px)", -1000, 1000, step=5, key=f"{lid}_xoff", help=nudge_help)
-            st.slider("Nhích dọc (px)", -1000, 1000, step=5, key=f"{lid}_yoff", help=nudge_help)
-    return {
-        "logo_scale_ratio": st.session_state[f"{lid}_scale"],
-        "x_ratio": st.session_state[f"{lid}_x"],
-        "x_offset_px": st.session_state[f"{lid}_xoff"],
-        "y_ratio": st.session_state[f"{lid}_y"],
-        "y_offset_px": st.session_state[f"{lid}_yoff"],
-    }
-
-
 # Nhãn không dùng emoji: trình đọc màn hình đọc tên emoji ("thước tam giác...") trước nhãn thật.
 with col1:
     st.header("1. Logo")
@@ -197,7 +125,7 @@ with col1:
     extra_logos = st.file_uploader(
         "Thêm logo khác (PNG, có thể chọn nhiều file)",
         type=["png"], accept_multiple_files=True, key="extra_logos",
-        help="Các logo được đóng cùng lúc lên mỗi ảnh/video. Mỗi logo có vị trí và kích thước riêng.",
+        help="Các logo được đóng cùng lúc lên mỗi ảnh/video. Kéo thả từng logo trên ảnh mẫu bên dưới.",
     )
 
     # Danh sách logo theo thứ tự: logo mặc định (nếu bật) rồi tới các logo tải lên.
@@ -208,14 +136,10 @@ with col1:
     for up in extra_logos or []:
         logo_entries.append((f"logo_{getattr(up, 'file_id', up.name)}", up.name, up))
 
-    logo_settings = []
     if not logo_entries:
         st.warning("Chưa có logo nào. Bật logo mặc định hoặc tải lên ít nhất một logo PNG.")
-    elif len(logo_entries) > 1:
-        st.caption(f"Đang dùng {len(logo_entries)} logo. Mỗi logo nằm đúng vị trí của nó; logo thêm sau nằm trên cùng.")
-    for i, (lid, name, source) in enumerate(logo_entries):
-        init_logo_state(lid, i)
-        logo_settings.append((lid, source, render_logo_settings(lid, i + 1, name, source)))
+    else:
+        st.caption(f"Đang dùng {len(logo_entries)} logo. Logo thêm sau nằm trên cùng.")
 
 with col2:
     st.header("2. Ảnh / Video")
@@ -278,7 +202,7 @@ if not bg_files:
         remove_path(cached["path"])
     st.stop()
 
-if not logo_settings:
+if not logo_entries:
     # Cảnh báo "chưa có logo" đã hiện ở cột Logo
     st.stop()
 
@@ -286,75 +210,99 @@ if not logo_settings:
 # Logo tải lên được ghi ra file tạm để FFmpeg đọc; logo mặc định dùng thẳng đường dẫn.
 temp_logo_paths = []
 try:
-    logos = []
-    for lid, source, settings in logo_settings:
+    logo_paths = {}
+    for lid, name, source in logo_entries:
         if isinstance(source, str):
-            path = source
+            logo_paths[lid] = source
         else:
             with tempfile.NamedTemporaryFile(delete=False, suffix=".png") as tmp:
                 tmp.write(source.getvalue())
-            path = tmp.name
-            temp_logo_paths.append(path)
-        logos.append({"path": path, **settings})
+            logo_paths[lid] = tmp.name
+            temp_logo_paths.append(tmp.name)
 
     st.markdown("---")
-    st.subheader("Preview & Thực thi")
+    st.subheader("3. Đặt logo trên ảnh mẫu")
 
-    # --- PREVIEW (Ảnh/Video đầu tiên) ---
+    # Ảnh/video đầu tiên là ảnh mẫu: người dùng kéo-thả logo trên đó, rồi bố cục này được đóng y hệt
+    # (co giãn theo kích thước) lên mọi file trong batch.
     first_file = bg_files[0]
     is_video = is_video_name(first_file.name, getattr(first_file, "type", ""))
     preview_path = get_preview_source(first_file)
-
-    # Ảnh/video đầu tiên là ảnh mẫu: bố cục logo người dùng thấy ở preview được đóng y hệt
-    # (co giãn theo kích thước) lên mọi file trong batch.
     src = st.session_state.preview_src
-    if src.get("size") is None:
-        try:
+    try:
+        if src.get("size") is None:
             src["size"] = frame_size(preview_path)
-        except FFmpegError:
-            src["size"] = None
-    reference_size = src["size"]
-    if len(bg_files) > 1:
-        st.caption("Bố cục logo trên ảnh đầu tiên (preview bên dưới) sẽ được áp dụng y hệt cho mọi ảnh/video: "
-                   "cùng mép, cùng khoảng cách giữa các logo, tự co giãn theo kích thước từng ảnh.")
+        reference_size = src["size"]
+        infos = {lid: logo_info(path) for lid, path in logo_paths.items()}
+    except FFmpegError as e:
+        st.error(f"Không đọc được file: {short_error(e)}")
+        st.stop()
 
+    preview_ts = 0
     if is_video:
-        # Giới hạn thanh trượt theo độ dài thật của video
-        src = st.session_state.preview_src
+        # Khung hình làm nền cho trình kéo-thả; giới hạn theo độ dài thật của video
         if src["duration"] is None:
             src["duration"] = get_video_duration(preview_path) or 0
         duration = src["duration"]
         max_ts = max(int(duration) - 1, 0) if duration else 60
+        preview_ts = st.slider(f"Khung hình làm mẫu: giây thứ (0–{max_ts})", 0, max_ts, 0)
 
-        preview_ts = st.slider(f"Xem trước tại giây thứ (0–{max_ts})", 0, max_ts, 0)
-        if st.button("Cập nhật Preview Video"):
-            with st.spinner("Đang trích xuất frame..."):
-                try:
-                    frame_bytes = extract_frame_fast_seek(preview_path, preview_ts, logos)
-                    st.image(
-                        frame_bytes,
-                        caption=f"Preview tại {preview_ts}s",
-                        alt=f"Khung hình giây thứ {preview_ts} của video {first_file.name} sau khi đóng {len(logos)} logo",
-                    )
-                except FFmpegError as e:
-                    # WCAG 3.3.1: báo lỗi bằng chữ thay vì để ứng dụng crash
-                    st.error(f"Không tạo được preview: {short_error(e)}")
-    else:
-        with st.spinner("Đang tạo preview..."):
-            try:
-                preview_bytes = preview_image_pipe(preview_path, logos)
-                st.image(
-                    preview_bytes,
-                    caption="Ảnh Preview (Ảnh đầu tiên)",
-                    alt=f"Ảnh {first_file.name} sau khi đóng {len(logos)} logo theo vị trí và kích thước đang chọn",
-                )
-            except FFmpegError as e:
-                st.error(f"Không tạo được preview cho {first_file.name}: {short_error(e)}")
+    # Bố cục logo: {id: {"x", "y", "w"}} theo tỉ lệ ảnh mẫu. Logo mới được đặt ở một góc chưa dùng.
+    layout = st.session_state.setdefault("logo_layout", {})
+    for index, (lid, _, _) in enumerate(logo_entries):
+        if lid not in layout:
+            lw, lh, _ = infos[lid]
+            layout[lid] = default_box(index, lw, lh, *reference_size)
+    for lid in list(layout):
+        if lid not in logo_paths:
+            del layout[lid]
+
+    bg_key = (src["key"], preview_ts)
+    if st.session_state.get("editor_bg_key") != bg_key:
+        try:
+            st.session_state.editor_bg = editor_background_jpeg(preview_path, preview_ts)
+            st.session_state.editor_bg_key = bg_key
+        except FFmpegError as e:
+            st.error(f"Không tạo được ảnh mẫu: {short_error(e)}")
+            st.stop()
+    png_cache = st.session_state.setdefault("editor_logo_png", {})
+    editor_logos = []
+    for number, (lid, name, _) in enumerate(logo_entries, start=1):
+        if lid not in png_cache:
+            png_cache[lid] = editor_logo_png(logo_paths[lid])
+        lw, lh, _ = infos[lid]
+        editor_logos.append({"id": lid, "label": f"Logo {number}: {name}", "png": png_cache[lid], "aspect": lh / lw})
+
+    st.caption("Kéo logo bằng chuột để di chuyển, kéo chấm tròn xanh để đổi kích thước. "
+               "Bàn phím: Tab để chọn logo, phím mũi tên để di chuyển (giữ Shift để đi nhanh), + / - để đổi kích thước."
+               + (" Bố cục này được áp dụng y hệt cho mọi ảnh/video, tự co giãn theo kích thước từng file."
+                  if len(bg_files) > 1 else ""))
+    new_layout = logo_editor(
+        key=f"logo_editor_{st.session_state.get('editor_version', 0)}",
+        background_jpeg=st.session_state.editor_bg,
+        background_size=reference_size,
+        background_alt=f"Ảnh mẫu: {first_file.name}",
+        logos=editor_logos,
+        layout=layout,
+    )
+    if new_layout:
+        for lid, box in new_layout.items():
+            if lid in layout:
+                layout[lid] = {"x": float(box["x"]), "y": float(box["y"]), "w": float(box["w"])}
+
+    def reset_layout():
+        st.session_state.logo_layout = {}
+        st.session_state.editor_version = st.session_state.get("editor_version", 0) + 1
+
+    st.button("Đặt lại vị trí logo", on_click=reset_layout)
+
+    logos = [{"path": logo_paths[lid], "box": layout[lid]} for lid, _, _ in logo_entries]
 
     # --- XỬ LÝ BATCH ---
-    # Kết quả gắn với đúng bộ file + thông số đã dùng; đổi file/thông số thì kết quả cũ bị bỏ.
-    batch_signature = (tuple(file_key(f) for f in bg_files),
-                       tuple((lid, tuple(sorted(settings.items()))) for lid, _, settings in logo_settings))
+    # Kết quả gắn với đúng bộ file + bố cục đã dùng; đổi file/bố cục thì kết quả cũ bị bỏ.
+    batch_signature = (tuple(file_key(f) for f in bg_files), reference_size,
+                       tuple((lid, round(b["x"], 5), round(b["y"], 5), round(b["w"], 5))
+                             for lid, b in ((lid, layout[lid]) for lid, _, _ in logo_entries)))
     result = st.session_state.get("result")
     if result and result["signature"] != batch_signature:
         clear_result()

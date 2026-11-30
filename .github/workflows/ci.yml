@@ -22,4 +22,4 @@ jobs:
       - name: Run tests
         run: python -m pytest -q tests
       - name: Check the app script compiles
-        run: python -m py_compile test.py watermark.py
+        run: python -m py_compile test.py watermark.py logo_editor.py
