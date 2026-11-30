@@ -41,16 +41,16 @@ st.markdown("""
 <style>
     /* Premium Typography */
     @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&display=swap');
-    
+
     html, body, [class*="css"] {
         font-family: 'Inter', sans-serif !important;
     }
-    
+
     /* Clean up Streamlit UI */
     #MainMenu {visibility: hidden;}
     header {visibility: hidden;}
     footer {visibility: hidden;}
-    
+
     /* High-End Brutalist/Minimalist Form Styling */
     .stButton>button {
         background-color: #111111;
@@ -111,10 +111,10 @@ st.markdown("""
 
 st.title("Auto Watermark Tool")
 # lang="en": câu phụ đề là tiếng Anh trong trang tiếng Việt (WCAG 3.1.2)
-st.markdown("<p class='app-subtitle' lang='en'>Professional media watermarking powered by FFmpeg engine.</p>", unsafe_allow_html=True)
+st.markdown("<p class='app-subtitle' lang='en'>Professional media watermarking powered by FFmpeg engine.</p>",
+            unsafe_allow_html=True)
 
 col1, col2 = st.columns([1, 2])
-
 
 # Nhãn không dùng emoji: trình đọc màn hình đọc tên emoji ("thước tam giác...") trước nhãn thật.
 with col1:
@@ -292,9 +292,11 @@ try:
             if lid in layout:
                 layout[lid] = {"x": float(box["x"]), "y": float(box["y"]), "w": float(box["w"])}
 
+
     def reset_layout():
         st.session_state.logo_layout = {}
         st.session_state.editor_version = st.session_state.get("editor_version", 0) + 1
+
 
     st.button("Đặt lại vị trí logo", on_click=reset_layout)
 
@@ -327,14 +329,24 @@ try:
                 ext = Path(f.name).suffix.lower() or (".mp4" if f_is_video else ".png")
                 out_ext = ".mp4" if f_is_video else ext
 
+                # File đầu tiên đã có bản sao trên đĩa (dùng cho ảnh mẫu): dùng lại, không copy lần nữa.
+                # Bản sao này thuộc về phần xem trước nên KHÔNG được xoá ở cuối vòng lặp.
+                preview = st.session_state.get("preview_src")
+                reuse_preview = bool(
+                    idx == 0 and preview
+                    and preview["key"] == file_key(f)
+                    and os.path.exists(preview["path"])
+                )
+
                 # Tên file tạm theo index, tránh lỗi ký tự đặc biệt
-                in_path = os.path.join(out_dir, f"in_{idx}{ext}")
+                in_path = preview["path"] if reuse_preview else os.path.join(out_dir, f"in_{idx}{ext}")
                 out_path = os.path.join(out_dir, f"out_{idx}{out_ext}")
 
                 try:
-                    f.seek(0)
-                    with open(in_path, "wb") as in_f:
-                        shutil.copyfileobj(f, in_f)
+                    if not reuse_preview:
+                        f.seek(0)
+                        with open(in_path, "wb") as in_f:
+                            shutil.copyfileobj(f, in_f)
 
                     if f_is_video:
                         process_video_to_file(in_path, out_path, logos, reference_size)
@@ -346,7 +358,8 @@ try:
                     failures.append((f.name, str(e)))
                 finally:
                     # Dọn file tạm ngay để dung lượng đĩa không tăng theo cả batch
-                    remove_path(in_path)
+                    if not reuse_preview:
+                        remove_path(in_path)
                     remove_path(out_path)
 
                 progress_bar.progress((idx + 1) / total_files,
@@ -377,10 +390,12 @@ try:
         if ok_count:
             zip_file_path = result["zip"]
 
+
             def read_zip():
                 # Chỉ đọc file khi người dùng bấm tải (deferred), không giữ ZIP trong RAM ở mỗi lần rerun
                 with open(zip_file_path, "rb") as zf:
                     return zf.read()
+
 
             st.download_button(
                 label="Tải về File ZIP",
@@ -394,4 +409,3 @@ finally:
     # Dọn dẹp các logo tạm
     for path in temp_logo_paths:
         remove_path(path)
-

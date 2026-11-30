@@ -14,8 +14,17 @@ PREVIEW_TIMEOUT = 60
 PROBE_TIMEOUT = 30
 VIDEO_TIMEOUT = 2 * 60 * 60
 
+# Số luồng tối đa cho bước mã hoá video. Máy chủ chia sẻ (Streamlit Cloud) có RAM nhỏ; x264 mặc định
+# dùng số luồng theo số nhân CPU nhìn thấy, mỗi luồng giữ thêm khung hình trong bộ nhớ.
+VIDEO_THREADS = 2
+
+
 class FFmpegError(Exception):
     pass
+
+
+class FFmpegKilled(FFmpegError):
+    """FFmpeg bị hệ điều hành dừng bằng signal (thường là SIGKILL do hết RAM). Chạy lại sẽ không khá hơn."""
 
 
 def _run(cmd, timeout, capture_stdout=False):
@@ -28,6 +37,12 @@ def _run(cmd, timeout, capture_stdout=False):
         )
     except subprocess.TimeoutExpired:
         raise FFmpegError(f"FFmpeg quá thời gian cho phép ({timeout}s).")
+    if result.returncode < 0:
+        # Trên Linux, returncode âm = tiến trình bị signal dừng (-9 = SIGKILL, thường do OOM killer).
+        raise FFmpegKilled(
+            f"FFmpeg bị hệ thống dừng (signal {-result.returncode}), có thể do thiếu RAM. "
+            "Hãy thử file nhỏ hơn hoặc chạy ứng dụng trên máy có nhiều RAM hơn."
+        )
     if result.returncode != 0:
         raise FFmpegError(result.stderr.decode(errors="replace").strip() or "FFmpeg lỗi không rõ nguyên nhân.")
     return result.stdout
@@ -253,19 +268,22 @@ def preview_image_pipe(image_path, logos):
 
 def process_video_to_file(input_path, output_path, logos, reference_size=None):
     """
-    Đóng logo lên video, xuất MP4 (H.264 CRF 20, yuv420p, faststart).
+    Đóng logo lên video, xuất MP4 (H.264 CRF 21, yuv420p, faststart).
     Âm thanh được copy nguyên bản; nếu codec âm thanh không chứa được trong MP4 thì chuyển sang AAC.
+    Số luồng được giới hạn (VIDEO_THREADS) để không vượt RAM trên máy chủ nhỏ.
     """
     filter_complex = get_ffmpeg_filter(input_path, logos, reference_size)
 
     def build(audio_args):
         return [
             "ffmpeg", "-y", "-nostdin", "-loglevel", "error",
+            "-filter_threads", "1", "-filter_complex_threads", "1",
             "-i", input_path,
             *_logo_inputs(logos),
             "-filter_complex", filter_complex,
             "-map", "[out]", "-map", "0:a?",
-            "-c:v", "libx264", "-preset", "fast", "-crf", "20",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "21",
+            "-threads", str(VIDEO_THREADS),
             "-pix_fmt", "yuv420p",
             "-movflags", "+faststart",
             *audio_args,
@@ -274,6 +292,9 @@ def process_video_to_file(input_path, output_path, logos, reference_size=None):
 
     try:
         _run(build(["-c:a", "copy"]), VIDEO_TIMEOUT)
+    except FFmpegKilled:
+        # Bị hệ thống dừng (hết RAM): chạy lại bằng AAC cũng không giúp được gì.
+        raise
     except FFmpegError as copy_error:
         if "quá thời gian" in str(copy_error):
             raise
