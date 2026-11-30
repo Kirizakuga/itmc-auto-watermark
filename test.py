@@ -27,14 +27,16 @@ from watermark import (  # noqa: E402
 DEFAULT_LOGO_PATH = str(Path(__file__).resolve().parent / "logo-01.png")
 
 # Vị trí định sẵn (tên tiếng Việt cho người dùng không chuyên)
+# x/y: 0 = sát lề trái/trên, 1 = sát lề phải/dưới (lề do watermark.py tính theo kích thước ảnh).
+# Các logo cùng vị trí định sẵn được xếp thành một hàng ngang thay vì chồng lên nhau.
 POSITION_PRESETS = {
-    "Trên giữa":  {"x": 0.5, "y": 0.05},
-    "Trên trái":  {"x": 0.05, "y": 0.05},
-    "Trên phải":  {"x": 0.95, "y": 0.05},
+    "Trên giữa":  {"x": 0.5, "y": 0.0},
+    "Trên trái":  {"x": 0.0, "y": 0.0},
+    "Trên phải":  {"x": 1.0, "y": 0.0},
     "Chính giữa": {"x": 0.5, "y": 0.5},
-    "Dưới trái":  {"x": 0.05, "y": 0.95},
-    "Dưới giữa":  {"x": 0.5, "y": 0.95},
-    "Dưới phải":  {"x": 0.95, "y": 0.95},
+    "Dưới trái":  {"x": 0.0, "y": 1.0},
+    "Dưới giữa":  {"x": 0.5, "y": 1.0},
+    "Dưới phải":  {"x": 1.0, "y": 1.0},
     "Tùy chỉnh":  None,
 }
 CUSTOM_PRESET = "Tùy chỉnh"
@@ -166,7 +168,8 @@ def render_logo_settings(lid, number, name, image_source):
         with controls:
             st.selectbox("Vị trí", list(POSITION_PRESETS.keys()), key=f"{lid}_preset",
                          on_change=apply_preset, args=(lid,))
-            st.slider("Kích thước (tỉ lệ so với logo gốc)", 0.05, 1.0, step=0.05, key=f"{lid}_scale")
+            st.slider("Kích thước (so với cạnh ngắn của ảnh)", 0.05, 0.8, step=0.05, key=f"{lid}_scale",
+                      help="Logo có cùng độ lớn trên mọi ảnh, dù ảnh to hay nhỏ, ngang hay dọc.")
         with st.popover("Tinh chỉnh vị trí", width="stretch"):
             st.slider("Vị trí ngang (0 = trái, 1 = phải)", 0.0, 1.0, step=0.01, key=f"{lid}_x",
                       on_change=mark_custom, args=(lid,))
@@ -176,7 +179,10 @@ def render_logo_settings(lid, number, name, image_source):
                       on_change=mark_custom, args=(lid,))
             st.slider("Bù trừ dọc (px)", -1000, 1000, step=5, key=f"{lid}_yoff",
                       on_change=mark_custom, args=(lid,))
+    preset = st.session_state[f"{lid}_preset"]
     return {
+        # Logo cùng preset được xếp chung một hàng; "Tùy chỉnh" thì đặt riêng theo x/y
+        "preset": None if preset == CUSTOM_PRESET else preset,
         "logo_scale_ratio": st.session_state[f"{lid}_scale"],
         "x_ratio": st.session_state[f"{lid}_x"],
         "x_offset_px": st.session_state[f"{lid}_xoff"],
@@ -209,7 +215,7 @@ with col1:
     if not logo_entries:
         st.warning("Chưa có logo nào. Bật logo mặc định hoặc tải lên ít nhất một logo PNG.")
     elif len(logo_entries) > 1:
-        st.caption(f"Đang dùng {len(logo_entries)} logo. Logo ở dưới sẽ nằm đè lên logo ở trên nếu chồng nhau.")
+        st.caption(f"Đang dùng {len(logo_entries)} logo. Các logo chọn cùng vị trí sẽ tự xếp thành một hàng ngang, thẳng mép và cách đều nhau.")
     for i, (lid, name, source) in enumerate(logo_entries):
         init_logo_state(lid, i)
         logo_settings.append((lid, source, render_logo_settings(lid, i + 1, name, source)))

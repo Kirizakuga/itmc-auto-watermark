@@ -45,31 +45,127 @@ def make_video(tmp_path, audio_codec, ext, duration=2):
 
 # --- filter ---
 
-def test_filter_contains_offsets_and_label():
-    f = wm.get_ffmpeg_filter([{**CONFIG, "x_offset_px": -15, "y_offset_px": 20}])
-    assert "overlay=(W-w)*0.5-15:(H-h)*0.05+20[out]" in f
-    assert f.startswith("[1:v]scale=")
+def L(**kw):
+    base = {"logo_scale_ratio": 0.3, "x_ratio": 0.5, "y_ratio": 0.0, "x_offset_px": 0, "y_offset_px": 0}
+    return {**base, **kw}
 
 
-def test_filter_chains_several_logos_each_with_own_settings():
-    f = wm.get_ffmpeg_filter([
-        {**CONFIG, "logo_scale_ratio": 0.2, "x_ratio": 0.05},
-        {**CONFIG, "logo_scale_ratio": 0.5, "x_ratio": 0.95},
-        {**CONFIG, "y_ratio": 0.95},
-    ])
+def test_size_follows_the_image_not_the_logo_file():
+    # Cùng tỉ lệ 0.3 -> cùng tỉ lệ so với ảnh, dù logo gốc 100px hay 2000px, ảnh nhỏ hay lớn
+    for logo_px in (100, 2000):
+        for (W, H) in ((640, 480), (4000, 3000)):
+            (w, h, _, _), = wm.compute_layout(W, H, [L()], [(logo_px, logo_px)])
+            assert abs(w - 0.3 * H) <= 2 and abs(h - 0.3 * H) <= 2
+
+
+def test_wide_and_square_logos_get_the_same_visual_weight():
+    (w1, h1, _, _), (w2, h2, _, _) = wm.compute_layout(
+        1920, 1080, [L(x_ratio=0.0), L(x_ratio=1.0)], [(400, 100), (200, 200)])
+    assert abs((w1 * h1) ** 0.5 - (w2 * h2) ** 0.5) <= 4
+
+
+def test_same_margin_from_every_edge_whatever_the_logo_shape():
+    W, H = 1920, 1080
+    m = round(wm.MARGIN_RATIO * H)
+    corners = [L(x_ratio=0.0, y_ratio=0.0), L(x_ratio=1.0, y_ratio=0.0),
+               L(x_ratio=0.0, y_ratio=1.0), L(x_ratio=1.0, y_ratio=1.0)]
+    shapes = [(600, 150), (150, 400), (300, 300), (900, 200)]
+    for (w, h, x, y), c in zip(wm.compute_layout(W, H, corners, shapes), corners):
+        if c["x_ratio"] == 0.0:
+            assert abs(x - m) <= 2
+        else:
+            assert abs((W - (x + w)) - m) <= 2
+        if c["y_ratio"] == 0.0:
+            assert abs(y - m) <= 2
+        else:
+            assert abs((H - (y + h)) - m) <= 2
+
+
+def test_same_preset_logos_form_an_aligned_row_without_overlap():
+    W, H = 1920, 1080
+    logos = [L(preset="Trên giữa") for _ in range(4)]
+    shapes = [(600, 150), (300, 300), (150, 400), (500, 500)]
+    boxes = wm.compute_layout(W, H, logos, shapes)
+    m = round(wm.MARGIN_RATIO * H)
+    assert all(abs(y - m) <= 2 for _, _, _, y in boxes)            # cùng mép trên
+    for (w, _, x, _), (_, _, nx, _) in zip(boxes, boxes[1:]):
+        assert nx > x + w                                          # không chồng nhau
+    left = boxes[0][2]
+    right = W - (boxes[-1][2] + boxes[-1][0])
+    assert abs(left - right) <= 3                                  # cả hàng nằm giữa
+
+
+def test_bottom_row_aligns_bottom_edges():
+    W, H = 1920, 1080
+    boxes = wm.compute_layout(W, H, [L(preset="Dưới phải", x_ratio=1.0, y_ratio=1.0)] * 3,
+                              [(600, 150), (300, 300), (150, 400)])
+    m = round(wm.MARGIN_RATIO * H)
+    assert all(abs(H - (y + h) - m) <= 2 for w, h, x, y in boxes)
+    assert abs(W - (boxes[-1][2] + boxes[-1][0]) - m) <= 2         # hàng sát lề phải
+
+
+@pytest.mark.parametrize("W,H", [(1920, 1080), (1080, 1920), (640, 480)])
+def test_left_centre_right_on_same_edge_never_overlap(W, H):
+    logos = [L(preset="Trên trái", x_ratio=0.0), L(preset="Trên giữa", x_ratio=0.5), L(preset="Trên giữa", x_ratio=0.5),
+             L(preset="Trên phải", x_ratio=1.0)]
+    shapes = [(600, 150), (2885, 655), (300, 300), (300, 300)]
+    boxes = sorted(wm.compute_layout(W, H, logos, shapes), key=lambda b: b[2])
+    m = wm.MARGIN_RATIO * min(W, H)
+    for (w, _, x, _), (_, _, nx, _) in zip(boxes, boxes[1:]):
+        assert nx >= x + w                                         # không đè nhau
+    assert boxes[0][2] >= m - 2 and boxes[-1][2] + boxes[-1][0] <= W - m + 2   # trong lề
+
+
+def test_row_too_wide_shrinks_to_fit_inside_margins():
+    W, H = 640, 480
+    boxes = wm.compute_layout(W, H, [L(preset="Trên giữa", logo_scale_ratio=0.8)] * 6, [(300, 300)] * 6)
+    m = wm.MARGIN_RATIO * H
+    assert boxes[0][2] >= m - 2
+    assert boxes[-1][2] + boxes[-1][0] <= W - m + 2
+
+
+def test_custom_logos_are_not_grouped_and_offsets_apply():
+    boxes = wm.compute_layout(1000, 1000, [L(x_ratio=0.0, x_offset_px=7, y_offset_px=-3), L(x_ratio=0.0)],
+                              [(100, 100), (100, 100)])
+    assert boxes[0][2] == boxes[1][2] + 7 and boxes[0][3] == boxes[1][3] - 3
+
+
+def test_logo_bigger_than_image_is_capped():
+    (w, h, x, y), = wm.compute_layout(640, 480, [L(logo_scale_ratio=0.8)], [(2935, 703)])
+    assert w <= 640 - 2 * wm.MARGIN_RATIO * 480 + 2 and x >= 0
+
+
+def test_build_filter_chains_logos_with_crop():
+    f = wm.build_filter([(100, 50, 10, 20), (60, 60, 300, 20)], [(80, 40, 5, 6), None])
     assert f.split(";") == [
-        "[1:v]scale=trunc(iw*0.2/2)*2:-2[logo0]",
-        "[0:v][logo0]overlay=(W-w)*0.05+0:(H-h)*0.05+0[v0]",
-        "[2:v]scale=trunc(iw*0.5/2)*2:-2[logo1]",
-        "[v0][logo1]overlay=(W-w)*0.95+0:(H-h)*0.05+0[v1]",
-        "[3:v]scale=trunc(iw*0.3/2)*2:-2[logo2]",
-        "[v1][logo2]overlay=(W-w)*0.5+0:(H-h)*0.95+0[out]",
+        "[1:v]crop=80:40:5:6,scale=100:50[logo0]",
+        "[0:v][logo0]overlay=10:20[v0]",
+        "[2:v]scale=60:60[logo1]",
+        "[v0][logo1]overlay=300:20[out]",
     ]
 
 
 def test_filter_needs_a_logo():
     with pytest.raises(ValueError):
-        wm.get_ffmpeg_filter([])
+        wm.build_filter([])
+
+
+def test_transparent_padding_is_trimmed(tmp_path):
+    padded = tmp_path / "padded.png"
+    ffmpeg("-f", "lavfi", "-i", "color=c=black@0.0:s=800x800,format=rgba",
+           "-f", "lavfi", "-i", "color=c=red:s=300x200",
+           "-filter_complex", "[0][1]overlay=400:500,format=rgba", "-frames:v", "1", str(padded))
+    assert wm.logo_info(str(padded)) == (300, 200, (300, 200, 400, 500))
+    assert wm.logo_info(LOGO)[:2] == (2885, 655)   # logo mặc định có viền trong suốt
+
+
+def test_frame_size_follows_exif_rotation(tmp_path):
+    Image = pytest.importorskip("PIL.Image")
+    src = tmp_path / "rot.jpg"
+    exif = Image.Exif()
+    exif[0x0112] = 6
+    Image.new("RGB", (400, 200), "red").save(src, exif=exif)
+    assert wm.frame_size(str(src)) == (200, 400)
 
 
 # --- images ---
@@ -220,9 +316,9 @@ def test_two_logos_land_in_their_own_corners(tmp_path):
     wm.process_image_to_file(bg, str(out), logos)
     im = Image.open(out).convert("RGB")
     assert im.size == (400, 300)
-    r, g, b = im.getpixel((10, 10))
+    r, g, b = im.getpixel((20, 20))
     assert r > 200 and b < 50          # logo đỏ ở góc trên-trái
-    r, g, b = im.getpixel((390, 290))
+    r, g, b = im.getpixel((380, 280))
     assert b > 200 and r < 50          # logo xanh ở góc dưới-phải
     assert im.getpixel((200, 150)) == (0, 0, 0)  # giữa ảnh không bị đè
 

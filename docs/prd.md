@@ -13,7 +13,7 @@ Users need a simple, fast way to apply a consistent watermark (logo) to batches 
 - **Logo Management**: Use the default server-side logo, one or more uploaded logos, or both together. Each logo has its own size and position; logos further down the list are drawn on top.
 - **Batch Upload**: Allow multiple images and videos to be uploaded at once.
 - **Live Preview**: Show a preview of the first file with current settings (a chosen frame for videos).
-- **Adjustable Parameters (per logo)**: Scale, Position Presets, Free X/Y Movement Ratios, and Pixel Offsets. New logos get different default corners so they don't overlap.
+- **Adjustable Parameters (per logo)**: Scale, Position Presets, Free X/Y Movement Ratios, and Pixel Offsets. New logos get different default corners so they don't overlap. Logo size and margins are relative to each photo, so a batch of mixed photo sizes looks consistent; logos sharing a position line up in a row.
 - **Downloadable Output**: Provide all processed files in a single ZIP file, downloadable more than once.
 
 ## Non-Functional Requirements

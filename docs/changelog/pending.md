@@ -53,3 +53,8 @@
 - Removed the Hugging Face header from README. The Dockerfile keeps the non-root user.
 [2026-11-30] - test.py - Fix: TypeError on Streamlit Cloud after deploy (preview_image_pipe() missing 'config').
 - Streamlit Cloud re-ran the new test.py but kept the old watermark module in memory. test.py now reloads watermark on every run, so deploys take effect without a manual reboot.
+[2026-11-30] - watermark.py, test.py - Fix: misplaced logos when several are attached.
+- Logo size was a fraction of the logo file's own pixels, so the same setting gave huge logos on small photos and tiny ones on large photos; it is now relative to each photo's shorter side (by visual area, so wide and square logos match).
+- Margins were a fraction of the leftover space, so logos of different shapes sat at different distances from the edge; there is now one fixed margin.
+- Logos with the same position now line up in a row instead of stacking; left / centre / right groups on the same edge no longer overlap, and shrink together if needed.
+- Transparent padding around PNG logos is trimmed before sizing and placing.
