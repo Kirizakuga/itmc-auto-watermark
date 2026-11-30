@@ -69,3 +69,7 @@
 - Replaces the position menus and sliders: logos are dragged and resized directly on the first photo (or a chosen video frame); keyboard alternative with arrow keys and + / -.
 - The arrangement is applied identically, scaled, to every file in the batch. The processed output matches the editor to within 0.1%.
 - Removed the automatic layout code (compute_layout) that caused the placement bugs.
+[2026-11-30] - logo_editor.py - Editor: snapping, straight-line drag, align buttons.
+- Canva-style magnetic snapping to the photo's edges and centre lines and to other logos' edges and centres, with pink guide lines; Alt turns it off.
+- Shift while dragging moves in a straight line (horizontal or vertical).
+- New buttons: Căn giữa (centre the logo block), Thẳng hàng (one horizontal line), Cách đều (equal gaps).

@@ -274,6 +274,8 @@ try:
         editor_logos.append({"id": lid, "label": f"Logo {number}: {name}", "png": png_cache[lid], "aspect": lh / lw})
 
     st.caption("Kéo logo bằng chuột để di chuyển, kéo chấm tròn xanh để đổi kích thước. "
+               "Logo tự hít vào mép và đường giữa của ảnh và của logo khác (đường gióng màu hồng); "
+               "giữ Shift để kéo thẳng ngang/dọc, giữ Alt để tắt hít. "
                "Bàn phím: Tab để chọn logo, phím mũi tên để di chuyển (giữ Shift để đi nhanh), + / - để đổi kích thước."
                + (" Bố cục này được áp dụng y hệt cho mọi ảnh/video, tự co giãn theo kích thước từng file."
                   if len(bg_files) > 1 else ""))

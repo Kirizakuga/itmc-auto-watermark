@@ -3,6 +3,10 @@ Trình kéo-thả logo trên ảnh mẫu (ảnh/video đầu tiên), dùng Strea
 
 Người dùng kéo logo bằng chuột (hoặc chạm), kéo góc dưới-phải để đổi kích thước, hoặc dùng bàn phím:
 Tab để chọn logo, phím mũi tên để di chuyển (giữ Shift: bước lớn), + / - để phóng to / thu nhỏ.
+Khi kéo: logo tự hít vào mép / đường giữa của ảnh và của logo khác (như Canva, có đường gióng màu hồng);
+giữ Shift để chỉ đi thẳng ngang hoặc dọc; giữ Alt để tắt hít.
+Nút: "Căn giữa" (cả khối logo vào giữa theo chiều ngang), "Thẳng hàng" (mọi logo cùng một đường ngang),
+"Cách đều" (chia đều khoảng cách giữa các logo).
 
 Bố cục trả về Python: {logo_id: {"x", "y", "w"}}, là góc trên-trái và bề rộng của logo, tính theo
 tỉ lệ ảnh mẫu (x, w theo chiều rộng; y theo chiều cao).
@@ -20,6 +24,12 @@ DEFAULT_SPOTS = [(0.5, 0), (0, 0), (1, 0), (1, 1), (0, 1), (0.5, 1), (0.5, 0.5)]
 
 _CSS = """
 .editor { font: 14px/1.4 var(--st-font, sans-serif); color: var(--st-text-color, inherit); }
+.toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.toolbar button { font: inherit; min-height: 36px; padding: 6px 14px; border-radius: 4px; cursor: pointer;
+                  border: 1px solid rgba(128,128,128,.6); background: var(--st-secondary-background-color, #f0f2f6);
+                  color: var(--st-text-color, inherit); }
+.toolbar button:hover { border-color: #1a5fb4; }
+.toolbar button:focus-visible { outline: 3px solid #1a5fb4; outline-offset: 2px; }
 .stage { position: relative; width: 100%; user-select: none; touch-action: none;
          border: 1px solid rgba(128,128,128,.45); border-radius: 4px; overflow: hidden; }
 .stage > img.bg { display: block; width: 100%; height: auto; pointer-events: none; }
@@ -32,6 +42,9 @@ _CSS = """
 .handle { position: absolute; right: -12px; bottom: -12px; width: 24px; height: 24px;
           border-radius: 50%; background: #1a5fb4; border: 2px solid #fff; cursor: nwse-resize;
           box-sizing: border-box; }
+.guide { position: absolute; pointer-events: none; background: #ff2e93; z-index: 50; display: none; }
+.guide.v { top: 0; bottom: 0; width: 1px; }
+.guide.h { left: 0; right: 0; height: 1px; }
 .status { margin-top: 6px; min-height: 1.4em; opacity: .85; }
 """
 
@@ -54,16 +67,27 @@ export default function (component) {
   if (old) old.remove();
   const root = document.createElement('div');
   root.className = 'editor';
-  root.innerHTML = '<div class="stage"><img class="bg" alt=""></div><div class="status" aria-live="polite"></div>';
+  root.innerHTML =
+    '<div class="toolbar" role="toolbar" aria-label="Căn chỉnh logo">' +
+    '<button type="button" data-act="center">Căn giữa</button>' +
+    '<button type="button" data-act="row">Thẳng hàng</button>' +
+    '<button type="button" data-act="spread">Cách đều</button>' +
+    '</div>' +
+    '<div class="stage"><img class="bg" alt=""><div class="guide v"></div><div class="guide h"></div></div>' +
+    '<div class="status" aria-live="polite"></div>';
   parentElement.appendChild(root);
   const stage = root.querySelector('.stage');
   const status = root.querySelector('.status');
+  const guideV = stage.querySelector('.guide.v');
+  const guideH = stage.querySelector('.guide.h');
   const bg = stage.querySelector('img.bg');
   bg.src = data.bg;
   bg.alt = data.bg_alt || '';
 
   const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
-  const heightFrac = (lg, w) => w * lg.aspect * W / H;   // chiều cao logo theo tỉ lệ chiều cao ảnh
+  const byId = {};
+  data.logos.forEach((lg) => { byId[lg.id] = lg; });
+  const hOf = (id) => layout[id].w * byId[id].aspect * W / H;   // chiều cao theo tỉ lệ chiều cao ảnh
   let sendTimer = null;
   const send = (delay) => {
     clearTimeout(sendTimer);
@@ -72,21 +96,55 @@ export default function (component) {
   const pct = v => Math.round(v * 1000) / 10;
 
   const els = {};
-  function place(lg) {
-    const b = layout[lg.id];
+  function place(id) {
+    const b = layout[id];
     b.w = clamp(b.w, 0.02, 1);
-    let h = heightFrac(lg, b.w);
+    let h = hOf(id);
     if (h > 1) { b.w = b.w / h; h = 1; }
     b.x = clamp(b.x, 0, 1 - b.w);
     b.y = clamp(b.y, 0, 1 - h);
-    const el = els[lg.id];
+    const el = els[id];
     el.style.left = (b.x * 100) + '%';
     el.style.top = (b.y * 100) + '%';
     el.style.width = (b.w * 100) + '%';
   }
-  function describe(lg) {
-    const b = layout[lg.id];
-    status.textContent = `${lg.label}: ngang ${pct(b.x)}%, dọc ${pct(b.y)}%, rộng ${pct(b.w)}% ảnh`;
+  function describe(id) {
+    const b = layout[id];
+    status.textContent = `${byId[id].label}: ngang ${pct(b.x)}%, dọc ${pct(b.y)}%, rộng ${pct(b.w)}% ảnh`;
+  }
+  function showGuides(gx, gy) {
+    guideV.style.display = gx === null ? 'none' : 'block';
+    guideH.style.display = gy === null ? 'none' : 'block';
+    if (gx !== null) guideV.style.left = (gx * 100) + '%';
+    if (gy !== null) guideH.style.top = (gy * 100) + '%';
+  }
+
+  // Hít nam châm (như Canva): mép trái / giữa / mép phải (và trên / giữa / dưới) của logo đang kéo
+  // dính vào mép và đường giữa của ảnh, cùng mép và tâm của các logo khác, khi ở gần (≈ 8px màn hình).
+  function snap(id, rect) {
+    const tx = 8 / rect.width, ty = 8 / rect.height;
+    const b = layout[id], h = hOf(id);
+    const xs = [0, 0.5, 1], ys = [0, 0.5, 1];
+    Object.keys(layout).forEach((o) => {
+      if (o === id) return;
+      const ob = layout[o], oh = hOf(o);
+      xs.push(ob.x, ob.x + ob.w / 2, ob.x + ob.w);
+      ys.push(ob.y, ob.y + oh / 2, ob.y + oh);
+    });
+    let gx = null, gy = null, best = tx;
+    [0, 0.5, 1].forEach((k) => xs.forEach((c) => {
+      const d = c - (b.x + b.w * k);
+      if (Math.abs(d) < best) { best = Math.abs(d); gx = c; b.__dx = d; }
+    }));
+    if (gx !== null) b.x += b.__dx;
+    best = ty;
+    [0, 0.5, 1].forEach((k) => ys.forEach((c) => {
+      const d = c - (b.y + h * k);
+      if (Math.abs(d) < best) { best = Math.abs(d); gy = c; b.__dy = d; }
+    }));
+    if (gy !== null) b.y += b.__dy;
+    delete b.__dx; delete b.__dy;
+    showGuides(gx, gy);
   }
 
   data.logos.forEach((lg) => {
@@ -101,25 +159,55 @@ export default function (component) {
     el.querySelector('img').src = lg.src;
     stage.appendChild(el);
     els[lg.id] = el;
-    place(lg);
+    place(lg.id);
 
-    // Kéo để di chuyển / kéo chấm tròn để đổi kích thước (chuột, bút, cảm ứng)
+    // Kéo để di chuyển / kéo chấm tròn để đổi kích thước (chuột, bút, cảm ứng).
+    // Giữ Shift: chỉ đi thẳng ngang hoặc dọc. Giữ Alt: tắt hít nam châm.
     el.addEventListener('pointerdown', (ev) => {
       ev.preventDefault();
       el.focus();
       const resizing = ev.target.classList.contains('handle');
       const rect = stage.getBoundingClientRect();
       const start = { px: ev.clientX, py: ev.clientY, ...layout[lg.id] };
+      let axis = null;
       el.setPointerCapture(ev.pointerId);
       el.classList.add('dragging');
       const move = (e) => {
-        const dx = (e.clientX - start.px) / rect.width;
-        const dy = (e.clientY - start.py) / rect.height;
+        let dx = (e.clientX - start.px) / rect.width;
+        let dy = (e.clientY - start.py) / rect.height;
         const b = layout[lg.id];
-        if (resizing) { b.w = start.w + dx; b.x = start.x; b.y = start.y; }
-        else { b.x = start.x + dx; b.y = start.y + dy; }
-        place(lg);
-        describe(lg);
+        if (resizing) {
+          b.w = start.w + dx; b.x = start.x; b.y = start.y;
+          if (!e.altKey) {
+            // mép phải dính vào mép / tâm ảnh và mép các logo khác
+            const t = 8 / rect.width, right = b.x + b.w;
+            const cands = [0.5, 1];
+            Object.keys(layout).forEach((o) => { if (o !== lg.id) cands.push(layout[o].x, layout[o].x + layout[o].w); });
+            let best = t, gx = null;
+            cands.forEach((c) => { if (Math.abs(c - right) < best) { best = Math.abs(c - right); gx = c; } });
+            if (gx !== null) b.w = gx - b.x;
+            showGuides(gx, null);
+          }
+        } else {
+          if (e.shiftKey) {
+            if (!axis && Math.hypot(dx * rect.width, dy * rect.height) > 4) {
+              axis = Math.abs(dx * rect.width) >= Math.abs(dy * rect.height) ? 'x' : 'y';
+            }
+            if (axis === 'x') dy = 0; else if (axis === 'y') dx = 0;
+          } else {
+            axis = null;
+          }
+          b.x = start.x + dx; b.y = start.y + dy;
+          if (!e.altKey) {
+            snap(lg.id, rect);
+            if (axis === 'x') b.y = start.y;      // đi thẳng: không để nam châm kéo lệch trục còn lại
+            if (axis === 'y') b.x = start.x;
+          } else {
+            showGuides(null, null);
+          }
+        }
+        place(lg.id);
+        describe(lg.id);
       };
       const up = () => {
         el.releasePointerCapture(ev.pointerId);
@@ -127,6 +215,7 @@ export default function (component) {
         el.removeEventListener('pointermove', move);
         el.removeEventListener('pointerup', up);
         el.removeEventListener('pointercancel', up);
+        showGuides(null, null);
         send(0);
       };
       el.addEventListener('pointermove', move);
@@ -148,15 +237,58 @@ export default function (component) {
       else handled = false;
       if (!handled) return;
       e.preventDefault();
-      place(lg);
-      describe(lg);
+      place(lg.id);
+      describe(lg.id);
       send(600);
     });
-    el.addEventListener('focus', () => { parentElement.__focusId = lg.id; el.classList.add('selected'); describe(lg); });
+    el.addEventListener('focus', () => { parentElement.__focusId = lg.id; el.classList.add('selected'); describe(lg.id); });
     el.addEventListener('blur', () => { el.classList.remove('selected'); });
   });
 
+  // Nút căn chỉnh. Thứ tự logo tính từ trái sang phải theo vị trí hiện tại.
+  const ordered = () => Object.keys(layout).sort((a, b) => layout[a].x - layout[b].x);
+  const actions = {
+    // Căn giữa: dời cả khối logo vào giữa ảnh theo chiều ngang (giữ nguyên khoảng cách giữa các logo)
+    center() {
+      const list = Object.keys(layout);
+      const left = Math.min(...list.map((i) => layout[i].x));
+      const right = Math.max(...list.map((i) => layout[i].x + layout[i].w));
+      const shift = (1 - (right - left)) / 2 - left;
+      list.forEach((i) => { layout[i].x += shift; });
+      return 'Đã căn giữa các logo theo chiều ngang.';
+    },
+    // Thẳng hàng: đưa mọi logo về cùng một đường ngang (căn theo tâm), theo logo đang chọn hoặc logo đầu tiên
+    row() {
+      const ref = layout[parentElement.__focusId] ? parentElement.__focusId : ordered()[0];
+      const cy = layout[ref].y + hOf(ref) / 2;
+      Object.keys(layout).forEach((i) => { layout[i].y = cy - hOf(i) / 2; });
+      return 'Đã xếp các logo thẳng hàng.';
+    },
+    // Cách đều: giữ logo ngoài cùng bên trái và bên phải, chia đều khoảng trống giữa các logo
+    spread() {
+      const list = ordered();
+      if (list.length < 3) return 'Cần ít nhất 3 logo để chia đều khoảng cách.';
+      const left = layout[list[0]].x;
+      const right = layout[list[list.length - 1]].x + layout[list[list.length - 1]].w;
+      const total = list.reduce((s, i) => s + layout[i].w, 0);
+      const gap = (right - left - total) / (list.length - 1);
+      let x = left;
+      list.forEach((i) => { layout[i].x = x; x += layout[i].w + gap; });
+      return 'Đã chia đều khoảng cách giữa các logo.';
+    },
+  };
+  root.querySelectorAll('.toolbar button').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const msg = actions[btn.dataset.act]();
+      Object.keys(layout).forEach((i) => place(i));
+      status.textContent = msg;
+      parentElement.__msg = msg;   // giữ thông báo qua lần dựng lại sau khi Streamlit chạy lại
+      send(0);
+    });
+  });
+
   if (prevFocus && els[prevFocus]) els[prevFocus].focus({ preventScroll: true });
+  if (parentElement.__msg) { status.textContent = parentElement.__msg; parentElement.__msg = null; }
   if (!status.textContent) status.textContent = 'Kéo logo bằng chuột hoặc chọn logo rồi dùng phím mũi tên.';
   return () => clearTimeout(sendTimer);
 }

@@ -11,6 +11,8 @@
 
 ## Processing Logic
 - **Logo layout (drag-and-drop)**: the user places logos on the first uploaded file in `logo_editor.py` (a `st.components.v2` component: mouse/touch drag to move, corner handle to resize; keyboard: Tab to select, arrow keys to move, Shift for big steps, `+`/`-` to resize).
+  - Snapping like Canva: while dragging, a logo's left / centre / right (and top / middle / bottom) snap to the photo's edges and centre lines and to other logos' edges and centres within about 8 screen pixels, with pink guide lines; the resize handle snaps the right edge the same way. Hold Alt to turn snapping off. Hold Shift while dragging to move in a straight line (horizontal or vertical, whichever you start with).
+  - Toolbar: **Căn giữa** centres the whole block of logos horizontally (gaps kept); **Thẳng hàng** puts every logo's centre on one horizontal line (the selected logo's, or the leftmost); **Cách đều** spaces 3+ logos evenly between the leftmost and rightmost.
   - The layout is stored per logo as `box = {x, y, w}`: top-left corner and width as fractions of the first file (`x`, `w` of its width, `y` of its height). Height follows the logo's own aspect ratio.
   - Transparent borders around a PNG logo are trimmed first (`alphaextract,bbox`), in the editor and in the output alike, so what you see is what you get.
   - New logos start in different corners, at a size of 30% of the shorter side by visual area (`logo_editor.default_box`). Logos never move each other; later logos are drawn on top.
