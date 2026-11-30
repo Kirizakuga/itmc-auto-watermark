@@ -51,3 +51,5 @@
 [2026-11-29] - Deployment: stay on Streamlit Community Cloud.
 - Removed the Hugging Face deploy workflow and script: Docker Spaces on the free CPU tier now require a paid PRO subscription (first deploy failed with 402).
 - Removed the Hugging Face header from README. The Dockerfile keeps the non-root user.
+[2026-11-30] - test.py - Fix: TypeError on Streamlit Cloud after deploy (preview_image_pipe() missing 'config').
+- Streamlit Cloud re-ran the new test.py but kept the old watermark module in memory. test.py now reloads watermark on every run, so deploys take effect without a manual reboot.

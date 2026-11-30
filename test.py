@@ -1,11 +1,18 @@
 import streamlit as st
+import importlib
 import os
 import shutil
 import tempfile
 import zipfile
 from pathlib import Path
 
-from watermark import (
+import watermark
+
+# Streamlit Cloud chạy lại test.py sau mỗi lần deploy nhưng giữ module watermark cũ trong bộ nhớ,
+# khiến code mới gọi hàm với chữ ký cũ (TypeError). Nạp lại module mỗi lần chạy để luôn dùng bản mới.
+importlib.reload(watermark)
+
+from watermark import (  # noqa: E402
     FFmpegError,
     archive_name_for,
     extract_frame_fast_seek,
