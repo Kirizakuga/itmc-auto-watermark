@@ -14,6 +14,7 @@ importlib.reload(watermark)
 
 from watermark import (  # noqa: E402
     FFmpegError,
+    frame_size,
     archive_name_for,
     extract_frame_fast_seek,
     get_video_duration,
@@ -253,7 +254,7 @@ def get_preview_source(file_obj):
     with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
         shutil.copyfileobj(file_obj, tmp)
     file_obj.seek(0)
-    st.session_state.preview_src = {"key": key, "path": tmp.name, "duration": None}
+    st.session_state.preview_src = {"key": key, "path": tmp.name, "duration": None, "size": None}
     return tmp.name
 
 
@@ -303,6 +304,19 @@ try:
     first_file = bg_files[0]
     is_video = is_video_name(first_file.name, getattr(first_file, "type", ""))
     preview_path = get_preview_source(first_file)
+
+    # Ảnh/video đầu tiên là ảnh mẫu: bố cục logo người dùng thấy ở preview được đóng y hệt
+    # (co giãn theo kích thước) lên mọi file trong batch.
+    src = st.session_state.preview_src
+    if src.get("size") is None:
+        try:
+            src["size"] = frame_size(preview_path)
+        except FFmpegError:
+            src["size"] = None
+    reference_size = src["size"]
+    if len(bg_files) > 1:
+        st.caption("Bố cục logo trên ảnh đầu tiên (preview bên dưới) sẽ được áp dụng y hệt cho mọi ảnh/video: "
+                   "cùng mép, cùng khoảng cách giữa các logo, tự co giãn theo kích thước từng ảnh.")
 
     if is_video:
         # Giới hạn thanh trượt theo độ dài thật của video
@@ -373,9 +387,9 @@ try:
                         shutil.copyfileobj(f, in_f)
 
                     if f_is_video:
-                        process_video_to_file(in_path, out_path, logos)
+                        process_video_to_file(in_path, out_path, logos, reference_size)
                     else:
-                        process_image_to_file(in_path, out_path, logos)
+                        process_image_to_file(in_path, out_path, logos, reference_size)
 
                     zip_f.write(out_path, arcname=archive_name_for(f.name, f_is_video, seen_names))
                 except (FFmpegError, OSError) as e:

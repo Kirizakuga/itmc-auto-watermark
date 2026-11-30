@@ -97,6 +97,60 @@ def test_adding_a_logo_never_moves_the_existing_ones(W, H):
     assert after[:2] == before
 
 
+def _stamp(boxes):
+    """Bố cục tương đối của khối logo: vị trí/kích thước từng logo chia cho bề rộng cả khối."""
+    left = min(x for _, _, x, _ in boxes); top = min(y for _, _, _, y in boxes)
+    span = max(x + w for w, _, x, _ in boxes) - left
+    return [v / span for w, h, x, y in boxes for v in (w, h, x - left, y - top)]
+
+
+def test_same_photo_size_as_reference_is_unchanged():
+    boxes = wm.compute_layout(1920, 1080, [L(), L(x_ratio=0.0)], [(2885, 655), (300, 300)])
+    assert wm.fit_layout_to(boxes, (1920, 1080), (1920, 1080)) == boxes
+
+
+@pytest.mark.parametrize("target", [(3840, 2160), (640, 480), (1080, 1920), (4000, 3000), (1200, 300)])
+def test_logo_block_from_first_photo_is_stamped_identically_on_every_photo(target):
+    ref = (1920, 1080)
+    logos = [L(x_ratio=0.5, x_offset_px=60), L(x_ratio=0.0), L(x_ratio=1.0, logo_scale_ratio=0.2)]
+    shapes = [(2885, 655), (600, 150), (300, 300)]
+    boxes = wm.compute_layout(*ref, logos, shapes)
+    stamped = wm.fit_layout_to(boxes, ref, target)
+    assert _stamp(stamped) == pytest.approx(_stamp(boxes), abs=0.012)   # cùng hình dạng khối, cùng khoảng cách
+    W, H = target
+    assert all(x >= 0 and y >= 0 and x + w <= W + 1 and y + h <= H + 1 for w, h, x, y in stamped)
+    scale = min(W / ref[0], H / ref[1])
+    top_ref = min(y for *_, y in boxes)
+    assert abs(min(y for *_, y in stamped) - top_ref * scale) <= 2   # vẫn bám mép trên
+
+
+def test_bottom_block_stays_on_the_bottom_edge():
+    ref, target = (1920, 1080), (1080, 1920)
+    boxes = wm.compute_layout(*ref, [L(x_ratio=1.0, y_ratio=1.0)], [(300, 300)])
+    (w, h, x, y), = wm.fit_layout_to(boxes, ref, target)
+    scale = min(target[0] / ref[0], target[1] / ref[1])
+    assert abs((target[1] - (y + h)) - (ref[1] - (boxes[0][3] + boxes[0][1])) * scale) <= 2
+    assert abs((target[0] - (x + w)) - (ref[0] - (boxes[0][2] + boxes[0][0])) * scale) <= 2
+
+
+def test_batch_uses_first_photo_layout(tmp_path):
+    Image = pytest.importorskip("PIL.Image")
+    first = tmp_path / "first.png"; other = tmp_path / "other.png"
+    ffmpeg("-f", "lavfi", "-i", "color=c=black:s=800x400", "-frames:v", "1", str(first))
+    ffmpeg("-f", "lavfi", "-i", "color=c=black:s=400x800", "-frames:v", "1", str(other))
+    red = tmp_path / "red.png"
+    ffmpeg("-f", "lavfi", "-i", "color=c=red:s=200x100", "-frames:v", "1", str(red))
+    logos = [{"path": str(red), "logo_scale_ratio": 0.3, "x_ratio": 0.5, "y_ratio": 0.0}]
+    out_a = tmp_path / "a.png"; out_b = tmp_path / "b.png"
+    wm.process_image_to_file(str(first), str(out_a), logos, reference_size=(800, 400))
+    wm.process_image_to_file(str(other), str(out_b), logos, reference_size=(800, 400))
+    box_a = Image.open(out_a).convert("L").getbbox()
+    box_b = Image.open(out_b).convert("L").getbbox()
+    wa, wb = box_a[2] - box_a[0], box_b[2] - box_b[0]
+    assert abs(wa / 800 - wb / 400) < 0.02          # cùng tỉ lệ bề ngang so với ảnh
+    assert box_b[1] < 20                            # vẫn ở sát mép trên
+
+
 def test_logo_bigger_than_image_is_capped():
     (w, h, x, y), = wm.compute_layout(640, 480, [L(logo_scale_ratio=0.8)], [(2935, 703)])
     assert w <= 640 - 2 * wm.MARGIN_RATIO * 480 + 2 and x >= 0

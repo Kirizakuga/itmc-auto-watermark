@@ -62,3 +62,6 @@
 - Removed the automatic rows / push-aside layout: it could move an existing (nudged) logo when a new one was added.
 - Each logo now sits exactly where its own settings put it; adding a logo never moves the others, and newer logos are drawn on top.
 - The pixel "Nhích" sliders keep the chosen position name instead of switching it to "Tùy chỉnh".
+[2026-11-30] - watermark.py, test.py - Feature: the first photo's logo layout is stamped on every photo.
+- Logos are arranged once on the first uploaded file (the preview); that exact block of logos, with the same sizes and gaps, is scaled and placed against the same edge on every other photo or video in the batch.
+- Before, each photo was laid out on its own, so on photos of a different shape the spacing between logos changed and logos could overlap.

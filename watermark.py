@@ -162,13 +162,56 @@ def build_filter(placements, crops=None):
     return ";".join(parts)
 
 
-def get_ffmpeg_filter(media_path, logos):
-    """Đọc kích thước file nền và các logo, tính bố cục, trả về filter_complex."""
+def fit_layout_to(placements, reference_size, target_size):
+    """
+    Đóng "con dấu" logo của ảnh mẫu lên một ảnh khác.
+
+    Toàn bộ các logo (đã xếp trên ảnh mẫu reference_size) được coi là một khối cố định: giữ nguyên
+    kích thước tương đối và khoảng cách giữa các logo, chỉ phóng to/thu nhỏ đều theo ảnh đích
+    (hệ số = min(rộng đích / rộng mẫu, cao đích / cao mẫu), để khối luôn vừa ảnh).
+    Khối bám theo cùng một mép như trên ảnh mẫu: gần mép trên thì cách mép trên một khoảng tỉ lệ,
+    gần mép dưới thì bám mép dưới; theo chiều ngang: bám trái / giữa / phải tương tự.
+    """
+    (rw, rh), (tw, th) = reference_size, target_size
+    if (rw, rh) == (tw, th) or not placements:
+        return placements
+    scale = min(tw / rw, th / rh)
+    left = min(x for _, _, x, _ in placements)
+    top = min(y for _, _, _, y in placements)
+    right = max(x + w for w, _, x, _ in placements)
+    bottom = max(y + h for _, h, _, y in placements)
+
+    def anchor(start, end, ref_len, target_len):
+        centre = (start + end) / 2
+        size = (end - start) * scale
+        if centre < ref_len / 3:                 # bám mép trái / trên
+            return start * scale
+        if centre > ref_len * 2 / 3:             # bám mép phải / dưới
+            return target_len - (ref_len - end) * scale - size
+        return centre / ref_len * target_len - size / 2   # giữ vị trí giữa
+
+    new_left = anchor(left, right, rw, tw)
+    new_top = anchor(top, bottom, rh, th)
+    return [(_even(w * scale), _even(h * scale),
+             int(round(new_left + (x - left) * scale)), int(round(new_top + (y - top) * scale)))
+            for w, h, x, y in placements]
+
+
+def get_ffmpeg_filter(media_path, logos, reference_size=None):
+    """
+    Đọc kích thước file nền và các logo, tính bố cục, trả về filter_complex.
+
+    reference_size: kích thước ảnh mẫu (ảnh đầu tiên người dùng xem preview). Bố cục logo được xếp
+    trên ảnh mẫu rồi đóng y hệt (như một con dấu, co giãn theo ảnh) lên file này. Bỏ trống = tự xếp
+    trên chính file này.
+    """
     if not logos:
         raise ValueError("Cần ít nhất một logo.")
-    width, height = frame_size(media_path)
+    size = frame_size(media_path)
+    reference = tuple(reference_size) if reference_size else size
     infos = [logo_info(logo["path"]) for logo in logos]
-    placements = compute_layout(width, height, logos, [(w, h) for w, h, _ in infos])
+    placements = compute_layout(reference[0], reference[1], logos, [(w, h) for w, h, _ in infos])
+    placements = fit_layout_to(placements, reference, size)
     return build_filter(placements, [crop for _, _, crop in infos])
 
 
@@ -189,7 +232,7 @@ def image_encoder_args(output_path):
     return []  # PNG: không mất dữ liệu
 
 
-def process_image_to_file(image_path, output_path, logos):
+def process_image_to_file(image_path, output_path, logos, reference_size=None):
     """Đóng các logo lên ảnh: đọc từ file đĩa, ghi ra file đĩa.
 
     logos: list dict gồm "path" và thông số vị trí/kích thước của từng logo.
@@ -198,7 +241,7 @@ def process_image_to_file(image_path, output_path, logos):
         "ffmpeg", "-y", "-nostdin", "-loglevel", "error",
         "-i", image_path,
         *_logo_inputs(logos),
-        "-filter_complex", get_ffmpeg_filter(image_path, logos),
+        "-filter_complex", get_ffmpeg_filter(image_path, logos, reference_size),
         "-map", "[out]",
         "-frames:v", "1", "-update", "1",
         *image_encoder_args(output_path),
@@ -226,12 +269,12 @@ def preview_image_pipe(image_path, logos):
     return data
 
 
-def process_video_to_file(input_path, output_path, logos):
+def process_video_to_file(input_path, output_path, logos, reference_size=None):
     """
     Đóng logo lên video, xuất MP4 (H.264 CRF 20, yuv420p, faststart).
     Âm thanh được copy nguyên bản; nếu codec âm thanh không chứa được trong MP4 thì chuyển sang AAC.
     """
-    filter_complex = get_ffmpeg_filter(input_path, logos)
+    filter_complex = get_ffmpeg_filter(input_path, logos, reference_size)
 
     def build(audio_args):
         return [
